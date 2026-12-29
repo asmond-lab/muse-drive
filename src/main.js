@@ -160,6 +160,10 @@ ipcMain.handle('pickFiles', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'multiSelections'] });
   return r.canceled ? [] : r.filePaths;
 });
+ipcMain.handle('pickFolder', async () => {
+  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'multiSelections'] });
+  return r.canceled ? [] : r.filePaths;
+});
 async function saveDownload(name, buf) {
   const dest = await uniqueDest(app.getPath('downloads'), name);
   await fsp.writeFile(dest, buf);
@@ -299,10 +303,19 @@ ipcMain.handle('google-copy', async (_e, ids, destId) => {
         ...(it && it.name ? { title: it.name } : {}) }) });
   }
 });
-ipcMain.handle('google-upload', async (_e, localPaths, parentId) => {
-  for (const p of localPaths) {
-    const st = await fsp.stat(p);
-    if (st.isDirectory()) throw new Error(t('folderUploadLater'));
+async function googleUploadOne(p, parentId, state) {
+  if (++state.n > 2000) throw new Error(t('uploadTooMany'));
+  const st = await fsp.stat(p);
+  if (st.isDirectory()) {
+    const j = await gApi('/drive/v2internal/files', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: path.basename(p),
+        mimeType: 'application/vnd.google-apps.folder', parents: [{ id: gParent(parentId) }] }) });
+    for (const name of await fsp.readdir(p))
+      await googleUploadOne(path.join(p, name), j.id, state);
+    return;
+  }
+  {
     const data = await fsp.readFile(p);
     const boundary = 'md' + crypto.randomBytes(12).toString('hex');
     const meta = JSON.stringify({ title: path.basename(p), parents: [{ id: gParent(parentId) }] });
@@ -312,6 +325,10 @@ ipcMain.handle('google-upload', async (_e, localPaths, parentId) => {
     await gApi('/upload/drive/v2internal/files?uploadType=multipart', { method: 'POST',
       headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
   }
+}
+ipcMain.handle('google-upload', async (_e, localPaths, parentId) => {
+  const state = { n: 0 };
+  for (const p of localPaths) await googleUploadOne(p, parentId, state);
   return true;
 });
 async function gDownloadBytes(id, mime) {
@@ -349,19 +366,48 @@ ipcMain.handle('google-connect', async () => {
     webPreferences: { partition: 'persist:google', contextIsolation: true, nodeIntegration: false } });
   googleConnectWin.loadURL('https://drive.google.com/drive/my-drive');
   const deadline = Date.now() + 10 * 60 * 1000;
+  let finished = false, busy = false, driveOpenTicks = 0, lastState = '', lastDetail = '';
+  const setState = (state, reason, detail) => {
+    detail = detail || '';
+    if (state === lastState && detail === lastDetail && !reason) return;
+    lastState = state; lastDetail = detail;
+    send('google-connect-status', { state, reason: reason || '', detail });
+  };
+  const finish = () => {
+    S().googleConnected = true; saveS(); finished = true; clearInterval(timer);
+    setState('connected');
+    send('google-connected', { email: S().googleEmail || '' });
+    if (googleConnectWin && !googleConnectWin.isDestroyed()) googleConnectWin.close();
+  };
+  setState('waiting-login');
   const timer = setInterval(async () => {
-    if (!googleConnectWin || googleConnectWin.isDestroyed() || Date.now() > deadline) { clearInterval(timer); return; }
+    if (finished || busy) return;
+    if (!googleConnectWin || googleConnectWin.isDestroyed()) { clearInterval(timer); return; }
+    if (Date.now() > deadline) { finished = true; clearInterval(timer); setState('failed', 'timeout', lastDetail); return; }
+    busy = true;
     try {
-      const about = await googleAbout();
-      if (about && (about.email || about.total)) {
-        S().googleConnected = true; saveS();
-        clearInterval(timer);
-        send('google-connected', { email: S().googleEmail || '' });
-        if (googleConnectWin && !googleConnectWin.isDestroyed()) googleConnectWin.close();
-      }
-    } catch {}
-  }, 3000);
-  googleConnectWin.on('closed', () => { clearInterval(timer); googleConnectWin = null; });
+      const probes = await probeFrames(googleConnectWin.webContents);
+      const main = probes[0] || { url: '', text: '' };
+      let u = null; try { u = new URL(main.url); } catch {}
+      const detail = u ? u.hostname + u.pathname : '';
+      const onLogin = !u || /accounts\.google|ServiceLogin|signin/i.test(main.url) || main.hasPassword;
+      const driveOpen = !!u && u.hostname === 'drive.google.com' && !onLogin &&
+        /My Drive|내 드라이브|マイドライブ|我的云端硬盘|Google Drive/.test(main.title + ' ' + main.text);
+      if (onLogin && !driveOpen) { driveOpenTicks = 0; setState('waiting-login', '', detail); return; }
+      setState(driveOpen ? 'opening' : 'searching', '', detail);
+      try {
+        const about = await googleAbout();
+        if (about && (about.email || about.total)) { finish(); return; }
+      } catch {}
+      // Drive screen itself is open: that is connected even if the about
+      // call lags; the session cookies are already in the partition.
+      if (driveOpen && ++driveOpenTicks >= 3) finish();
+    } catch {} finally { busy = false; }
+  }, 2000);
+  googleConnectWin.on('closed', () => {
+    clearInterval(timer); googleConnectWin = null;
+    if (!finished) setState('failed', 'window-closed', lastDetail);
+  });
   return { pending: true };
 });
 
@@ -386,19 +432,29 @@ async function museCall(action, args) {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ action, args: args || {}, actionCallId: crypto.randomUUID() }) });
   const j = await r.json().catch(() => null);
+  if (r.status === 401 || r.status === 403) throw new Error(t('museSessionExpired'));
   if (!r.ok || !j || j.error) throw new Error((j && (j.error.message || j.error)) || ('Muse error ' + r.status));
   return j.data;
 }
 ipcMain.handle('muse-action', (_e, action, args) => museCall(action, args));
-ipcMain.handle('muse-upload', async (_e, localPaths, folderId) => {
-  for (const p of localPaths) {
-    const st = await fsp.stat(p);
-    if (st.isDirectory()) throw new Error(t('folderUploadLater'));
-    if (st.size > 100 * 1024 * 1024) throw new Error(t('museFileTooBig'));
-    const data = await fsp.readFile(p);
-    await museCall('uploadFile', { name: path.basename(p), mime: mimeOf(p),
-      folderId: folderId ?? null, dataBase64: data.toString('base64') });
+async function museUploadOne(p, folderId, state) {
+  if (++state.n > 2000) throw new Error(t('uploadTooMany'));
+  const st = await fsp.stat(p);
+  if (st.isDirectory()) {
+    const r = await museCall('createFolder',
+      { name: path.basename(p), parentId: folderId ?? null });
+    for (const name of await fsp.readdir(p))
+      await museUploadOne(path.join(p, name), r.id, state);
+    return;
   }
+  if (st.size > 100 * 1024 * 1024) throw new Error(t('museFileTooBig'));
+  const data = await fsp.readFile(p);
+  await museCall('uploadFile', { name: path.basename(p), mime: mimeOf(p),
+    folderId: folderId ?? null, dataBase64: data.toString('base64') });
+}
+ipcMain.handle('muse-upload', async (_e, localPaths, folderId) => {
+  const state = { n: 0 };
+  for (const p of localPaths) await museUploadOne(p, folderId, state);
   return true;
 });
 ipcMain.handle('muse-download', async (_e, name, url) => {
@@ -414,104 +470,199 @@ ipcMain.handle('muse-preview', async (_e, name, url) => {
   return previewBytes(Buffer.from(await r.arrayBuffer()), name);
 });
 let museConnectWin = null;
+// Probe every frame (main page + space iframe) instead of guessing from the
+// top document alone. The Drive space renders inside an iframe whose URL the
+// top page cannot see, and its screen has no composer/nav elements, which is
+// why a top-document-only "signed in" check stayed on "waiting for sign-in"
+// even with Muse Drive open on screen.
+async function probeFrames(wc) {
+  let frames = [];
+  try { frames = wc.mainFrame.framesInSubtree || [wc.mainFrame]; } catch { frames = [wc.mainFrame]; }
+  const out = [];
+  for (const f of frames) {
+    try {
+      const r = await f.executeJavaScript(`(() => ({
+        title: document.title || '',
+        text: (document.body ? document.body.innerText : '').slice(0, 3000),
+        hasPassword: !!document.querySelector('input[type="password"]'),
+        resources: performance.getEntriesByType('resource').map(e => e.name)
+          .filter(n => /\\/actions(\\?|$)/.test(n)).slice(-5)
+      }))()`);
+      out.push({ frame: f, url: f.url || '', ...(r || {}) });
+    } catch { out.push({ frame: f, url: f.url || '', title: '', text: '', resources: [] }); }
+  }
+  return out;
+}
+const SPACE_TEXT = /Muse Drive|내 드라이브|My Drive|マイドライブ|我的云端硬盘/;
+const SPACE_HINT = /AI 관리자|AI manager|AI マネージャー|AI 管理|150\s*GB|이 폴더는 비어|folder is empty|フォルダーは空|文件夹为空|파일 업로드|Upload file|ファイルをアップロード|上传文件/;
+function parseUsage(text) {
+  const m = String(text || '').match(/([\d.]+)\s*([KMGT]?B)\s*\/\s*150\s*GB/i);
+  if (!m) return null;
+  const mult = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12 }[m[2].toUpperCase()] || 1;
+  return { usageBytes: Math.round(parseFloat(m[1]) * mult), quotaBytes: 150 * 1e9 };
+}
 ipcMain.handle('muse-connect', async () => {
   if (museConnectWin && !museConnectWin.isDestroyed()) { museConnectWin.focus(); return { pending: true }; }
   museConnectWin = new BrowserWindow({ width: 1100, height: 760, title: t('museConnectTitle'),
     parent: win, autoHideMenuBar: true,
     webPreferences: { partition: 'persist:muse', contextIsolation: true, nodeIntegration: false } });
-  // Start on the Muse home screen, where the sidebar lists spaces. The
-  // artifacts page only lists files and never shows Muse Drive.
   museConnectWin.loadURL('https://muse.ai/');
   const deadline = Date.now() + 10 * 60 * 1000;
-  let signedInAt = 0, installSent = false, finished = false, lastState = '';
-  const setState = (state, reason) => {
-    if (state === lastState && !reason) return;
-    lastState = state;
-    send('muse-connect-status', { state, reason: reason || '' });
+  let signedInAt = 0, installSent = false, finished = false, busy = false;
+  let spaceOpenTicks = 0, lastClickAt = 0, lastState = '', lastDetail = '';
+  const setState = (state, reason, detail) => {
+    detail = detail || '';
+    if (state === lastState && detail === lastDetail && !reason) return;
+    lastState = state; lastDetail = detail;
+    send('muse-connect-status', { state, reason: reason || '', detail });
+  };
+  const finish = (usage) => {
+    if (usage) { S().museUsageBytes = usage.usageBytes; S().museQuotaBytes = usage.quotaBytes; }
+    saveS(); finished = true; clearInterval(timer);
+    setState('connected');
+    send('muse-connected', { usageBytes: S().museUsageBytes || null, quotaBytes: S().museQuotaBytes || null });
+    if (museConnectWin && !museConnectWin.isDestroyed()) museConnectWin.close();
   };
   setState('waiting-login');
   const timer = setInterval(async () => {
-    if (finished) return;
+    if (finished || busy) return;
     if (!museConnectWin || museConnectWin.isDestroyed()) { clearInterval(timer); return; }
-    if (Date.now() > deadline) {
-      finished = true; clearInterval(timer);
-      setState('failed', 'timeout');
-      return;
-    }
+    if (Date.now() > deadline) { finished = true; clearInterval(timer); setState('failed', 'timeout', lastDetail); return; }
+    busy = true;
     try {
-      // 1) Is the Drive space already open (URL or iframe)? Verify by calling
-      //    its getDrive action; only then mark connected and close.
-      const probe = await museConnectWin.webContents.executeJavaScript(`(() => {
-        const urls = [location.href];
-        document.querySelectorAll('iframe').forEach(f => { if (f.src) urls.push(f.src); });
-        const signedIn = !/login|signin|sign-in|auth/i.test(location.pathname) &&
-          !!document.querySelector('textarea, [contenteditable="true"], nav, aside');
-        return { urls, signedIn, href: location.href };
-      })()`);
-      for (const cand of (probe && probe.urls) || []) {
-        let u; try { u = new URL(cand); } catch { continue; }
-        if (!/^https:$/.test(u.protocol)) continue;
-        if (u.hostname === 'muse.ai' && !/muse-drive/.test(u.pathname)) continue;
-        const assertion = u.searchParams.get('viewer_assertion') || '';
-        u.search = ''; u.hash = '';
-        if (!u.pathname.endsWith('/')) u.pathname = u.pathname.replace(/[^/]*$/, '');
-        const endpoint = u.toString() + 'actions';
-        const prev = { e: S().museEndpoint, a: S().museAssertion };
-        S().museEndpoint = endpoint; S().museAssertion = assertion;
-        try {
-          const data = await museCall('getDrive', {});
-          if (data && Array.isArray(data.files)) {
-            S().museUsageBytes = data.usageBytes ?? null;
-            S().museQuotaBytes = data.quotaBytes ?? null;
-            saveS(); finished = true; clearInterval(timer);
-            setState('connected');
-            send('muse-connected', { usageBytes: S().museUsageBytes, quotaBytes: S().museQuotaBytes });
-            if (museConnectWin && !museConnectWin.isDestroyed()) museConnectWin.close();
+      const probes = await probeFrames(museConnectWin.webContents);
+      const main = probes[0] || { url: '', text: '' };
+      let mainUrl = null; try { mainUrl = new URL(main.url); } catch {}
+      const detail = mainUrl ? mainUrl.hostname + mainUrl.pathname : '';
+      // Space-open signals: a frame whose URL/title/text is the Drive space,
+      // or a frame that already called its ./actions endpoint.
+      const spaceFrames = probes.filter(p => {
+        let u = null; try { u = new URL(p.url); } catch {}
+        const byUrl = u && (/muse-drive/.test(u.pathname) ||
+          (u.hostname !== 'muse.ai' && (p.resources || []).length));
+        return byUrl || (SPACE_TEXT.test(p.title + ' ' + p.text) && SPACE_HINT.test(p.text));
+      });
+      const spaceOpen = spaceFrames.length > 0;
+      const onLogin = !mainUrl || /login|signin|sign-in|auth/i.test(mainUrl.pathname) || main.hasPassword;
+      const signedIn = spaceOpen || (!onLogin && mainUrl && mainUrl.hostname === 'muse.ai' &&
+        (main.text || '').trim().length > 10);
+      if (!signedIn) { spaceOpenTicks = 0; setState('waiting-login', '', detail); return; }
+      if (!signedInAt) signedInAt = Date.now();
+
+      if (spaceOpen) {
+        spaceOpenTicks++;
+        setState('opening', '', detail);
+        // Endpoint candidates from frame URLs and observed action calls.
+        // A candidate is only trusted for the unverified fallback below when
+        // it was actually observed as an actions call from a frame that looks
+        // like Muse Drive, or its URL names the muse-drive space. A generic
+        // page that merely mentions Muse Drive must not be saved as the
+        // endpoint just because verification is slow.
+        const candidates = [], trusted = new Set();
+        for (const p of spaceFrames) {
+          const looksDrive = /muse-drive/.test(p.url || '') ||
+            (SPACE_TEXT.test(p.title + ' ' + p.text) && SPACE_HINT.test(p.text));
+          for (const r of p.resources || []) {
+            candidates.push(r);
+            if (looksDrive) trusted.add(r);
+          }
+          let u = null; try { u = new URL(p.url); } catch {}
+          if (u && u.protocol === 'https:') {
+            const assertion = u.searchParams.get('viewer_assertion') || '';
+            const namedSpace = /muse-drive/.test(u.pathname);
+            u.search = ''; u.hash = '';
+            if (!u.pathname.endsWith('/')) u.pathname = u.pathname.replace(/[^/]*$/, '');
+            const cand = u.toString() + 'actions' +
+              (assertion ? '?viewer_assertion=' + encodeURIComponent(assertion) : '');
+            candidates.push(cand);
+            if (namedSpace) trusted.add(cand);
+          }
+        }
+        const ordered = [...new Set(candidates)]
+          .sort((a, b) => Number(trusted.has(b)) - Number(trusted.has(a)));
+        const usage = parseUsage(spaceFrames.map(p => p.text).join(' '));
+        for (const cand of ordered) {
+          let u; try { u = new URL(cand); } catch { continue; }
+          const assertion = u.searchParams.get('viewer_assertion') || '';
+          u.search = ''; u.hash = '';
+          const prev = { e: S().museEndpoint, a: S().museAssertion };
+          S().museEndpoint = u.toString(); S().museAssertion = assertion;
+          try {
+            const data = await museCall('getDrive', {});
+            if (data && Array.isArray(data.files)) {
+              finish({ usageBytes: data.usageBytes ?? (usage && usage.usageBytes) ?? null,
+                quotaBytes: data.quotaBytes ?? (usage && usage.quotaBytes) ?? null });
+              return;
+            }
+            throw new Error('unexpected');
+          } catch { S().museEndpoint = prev.e; S().museAssertion = prev.a; }
+          // Same-origin call from inside the space frame (its own session).
+          for (const p of spaceFrames) {
+            try {
+              const data = await p.frame.executeJavaScript(`fetch('./actions', { method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ action: 'getDrive', args: {} }) })
+                .then(r => r.json()).then(j => j && j.data).catch(() => null)`);
+              if (data && Array.isArray(data.files)) {
+                S().museEndpoint = u.toString(); S().museAssertion = assertion;
+                finish({ usageBytes: data.usageBytes ?? (usage && usage.usageBytes) ?? null,
+                  quotaBytes: data.quotaBytes ?? (usage && usage.quotaBytes) ?? null });
+                return;
+              }
+            } catch {}
+          }
+        }
+        // The space screen itself is open: that is connected, even if the
+        // verification call lags — but only keep an endpoint we have real
+        // evidence for (see trusted above), never a guessed page URL.
+        const fallback = ordered.find(c => trusted.has(c));
+        if (spaceOpenTicks >= 3 && fallback) {
+          let u; try { u = new URL(fallback); } catch { u = null; }
+          if (u) {
+            S().museAssertion = u.searchParams.get('viewer_assertion') || '';
+            u.search = ''; u.hash = ''; S().museEndpoint = u.toString();
+            finish(usage);
             return;
           }
-          throw new Error('unexpected');
-        } catch { S().museEndpoint = prev.e; S().museAssertion = prev.a; }
-      }
-      if (!probe || !probe.signedIn) { setState('waiting-login'); return; }
-      if (!signedInAt) signedInAt = Date.now();
-      setState(installSent ? 'installing' : 'searching');
-
-      // 2) Signed in: find Muse Drive in the left sidebar and open it.
-      const clicked = await museConnectWin.webContents.executeJavaScript(`(() => {
-        const label = el => ((el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('title'))) || el.textContent || '').trim();
-        const els = [...document.querySelectorAll('a, button, [role="button"], [role="link"], li, div')];
-        const scored = els.map(el => {
-          const r = el.getBoundingClientRect();
-          if (!r.width || !r.height || r.left > 360) return null;
-          const txt = label(el);
-          const href = el.getAttribute && (el.getAttribute('href') || '');
-          let score = -1;
-          if (/muse-drive/.test(href)) score = 100;
-          else if (txt === 'Muse Drive') score = 90;
-          else if (/^Muse Drive\b/.test(txt) && txt.length < 40) score = 70;
-          if (score < 0) return null;
-          return { el, score: score - Math.min(r.width * r.height / 100000, 20) };
-        }).filter(Boolean).sort((a, b) => b.score - a.score);
-        if (scored.length) { scored[0].el.click(); return 'drive'; }
-        // Spaces section may be collapsed: open it via its grid/library button.
-        const btns = [...document.querySelectorAll('button, a, [role="button"]')];
-        const opener = btns.find(el => {
-          const r = el.getBoundingClientRect();
-          return r.left < 120 && /spaces|library|스페이스|라이브러리|スペース|ライブラリ|空间|库/i.test(label(el));
-        });
-        if (opener && !window.__museDriveOpenerClicked) {
-          window.__museDriveOpenerClicked = true; opener.click(); return 'opener';
         }
-        return '';
-      })()`);
-      if (clicked === 'drive') { setState('opening'); return; }
+        return;
+      }
+      spaceOpenTicks = 0;
+      setState(installSent ? 'installing' : 'searching', '', detail);
 
-      // 3) Only after a thorough signed-in search (60s of looking, sidebar
-      //    included) conclude the space is missing and install it. Never
-      //    show "installing" for users who already have the space.
+      // Signed in, space not open: find Muse Drive in the sidebar and open it.
+      if (Date.now() - lastClickAt > 5000) {
+        const clicked = await museConnectWin.webContents.executeJavaScript(`(() => {
+          const label = el => ((el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('title'))) || el.textContent || '').trim();
+          const els = [...document.querySelectorAll('a, button, [role="button"], [role="link"], li, div')];
+          const scored = els.map(el => {
+            const r = el.getBoundingClientRect();
+            if (!r.width || !r.height || r.left > 360) return null;
+            const txt = label(el);
+            const href = el.getAttribute && (el.getAttribute('href') || '');
+            let score = -1;
+            if (/muse-drive/.test(href)) score = 100;
+            else if (txt === 'Muse Drive') score = 90;
+            else if (/^Muse Drive\\b/.test(txt) && txt.length < 40) score = 70;
+            if (score < 0) return null;
+            return { el, score: score - Math.min(r.width * r.height / 100000, 20) };
+          }).filter(Boolean).sort((a, b) => b.score - a.score);
+          if (scored.length) { scored[0].el.click(); return 'drive'; }
+          const btns = [...document.querySelectorAll('button, a, [role="button"]')];
+          const opener = btns.find(el => {
+            const r = el.getBoundingClientRect();
+            return r.left < 120 && /spaces|library|스페이스|라이브러리|スペース|ライブラリ|空间|库/i.test(label(el));
+          });
+          if (opener) { opener.click(); return 'opener'; }
+          return '';
+        })()`).catch(() => '');
+        if (clicked) { lastClickAt = Date.now(); if (clicked === 'drive') setState('opening', '', detail); return; }
+      }
+
+      // Only after 60s of signed-in searching conclude the space is missing.
       if (!installSent && Date.now() - signedInAt > 60000) {
         installSent = true;
-        setState('installing');
+        setState('installing', '', detail);
         send('muse-no-space', true);
         try {
           await museConnectWin.loadURL('https://muse.ai/');
@@ -533,14 +684,14 @@ ipcMain.handle('muse-connect', async () => {
             box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
             return true;
           })()`);
-          if (!sent) setState('failed', 'install-request');
-        } catch { setState('failed', 'install-request'); }
+          if (!sent) setState('failed', 'install-request', detail);
+        } catch { setState('failed', 'install-request', detail); }
       }
-    } catch {}
-  }, 2500);
+    } catch {} finally { busy = false; }
+  }, 1500);
   museConnectWin.on('closed', () => {
     clearInterval(timer); museConnectWin = null;
-    if (!finished) setState('failed', 'window-closed');
+    if (!finished) setState('failed', 'window-closed', lastDetail);
   });
   return { pending: true };
 });

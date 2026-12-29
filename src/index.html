@@ -16,12 +16,18 @@
 #addr{flex:1;display:flex;gap:2px;align-items:center;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:4px 8px;min-height:30px;overflow:hidden;white-space:nowrap}
 #addr span{cursor:pointer;padding:2px 4px;border-radius:4px}#addr span:hover{background:var(--hover)}
 #addr{cursor:text}#addrInput{flex:1;border:0;outline:none;background:transparent;color:var(--text);font:inherit;min-width:0;padding:2px 0}
-#search{width:220px;padding:6px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font:inherit}
+#searchWrap{position:relative;flex:none}
+#search{width:220px;padding:6px 28px 6px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font:inherit}
+#searchClear{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:22px;height:22px;border:0;border-radius:50%;background:none;color:var(--muted);cursor:pointer;font:inherit;line-height:1;display:none}
+#searchClear:hover{background:var(--hover);color:var(--text)}
+#empty button{margin-top:12px;background:none;border:1px solid var(--border);color:var(--text);padding:7px 14px;border-radius:6px;cursor:pointer;font:inherit}
+#empty button:hover{background:var(--hover)}
 #main{flex:1;display:flex;min-height:0}
 #side{width:215px;background:var(--panel);border-right:1px solid var(--border);padding:10px 6px;overflow:auto}
 #side h4{margin:12px 8px 4px;font-size:12px;color:var(--muted);font-weight:600}
 #side .item{display:flex;gap:7px;align-items:center;padding:6px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #side .item:hover{background:var(--hover)}#side .item.on{background:var(--sel)}
+#side .item.drop{background:var(--sel);outline:2px solid var(--accent);outline-offset:-2px}
 #side .quota{font-size:12px;color:var(--muted);margin:4px 10px}
 #view{flex:1;overflow:auto;position:relative;padding:10px;outline:none}
 #items.grid{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start}
@@ -68,7 +74,7 @@
 <div id="nav">
   <button id="backBtn">←</button><button id="fwdBtn">→</button><button id="upBtn">↑</button><button id="refreshBtn">⟳</button>
   <div id="addr"></div>
-  <input id="search" type="text">
+  <div id="searchWrap"><input id="search" type="text"><button id="searchClear" type="button">×</button></div>
 </div>
 <div id="main">
   <div id="side"></div>
@@ -97,9 +103,13 @@ function setGridSize(px){gridSize=Math.min(168,Math.max(72,Math.round(px/8)*8));
 let history=[],histIdx=-1;
 let museData=null,googleAbout=null,localPaths=null,localDrives=[];
 let museConnected=false,googleConnected=false,googleEmail='';
-let museConnState='',museConnReason='',museUsage=null;
+let museConnState='',museConnReason='',museConnDetail='',museUsage=null;
+let googleConnState='',googleConnReason='',googleConnDetail='';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(m){const el=$('toast');el.textContent=m;el.style.display='block';clearTimeout(el._t);el._t=setTimeout(()=>el.style.display='none',4500)}
+// Auth failures arrive as localized messages from the main process, so match
+// every language's wording plus raw status codes.
+const isAuthError=m=>/expired|not connected|401|403|만료|연결되지|切れ|接続されていません|过期|尚未连接/i.test(m||'');
 function fmtSize(n){if(!n)return'0 B';const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+' '+u[i]}
 function fmtDate(ms){if(!ms)return'';const d=new Date(ms);return d.toLocaleDateString(I18N.LOCALES[lang])+' '+d.toLocaleTimeString(I18N.LOCALES[lang],{hour:'2-digit',minute:'2-digit'})}
 // Mac-style SVG icons (inline, no emoji): blue folder, white page with folded
@@ -176,10 +186,21 @@ async function loadEntries(){
   }
 }
 async function go(src,newStack,push=true){
-  source=src;stack=newStack;selected.clear();anchor=null;focusId=null;query='';$('search').value='';
-  try{await loadEntries()}catch(e){entries=[];toast(e.message||String(e))}
+  source=src;stack=newStack;selected.clear();anchor=null;focusId=null;query='';$('search').value='';updateSearchClear();
+  let ok=true;
+  try{await loadEntries()}catch(e){
+    ok=false;entries=[];toast(e.message||String(e));
+    // A saved flag is not proof the session still works: if the load fails
+    // with an auth error, stop showing "connected" so the sidebar/settings
+    // point at reconnecting instead of an empty, broken drive.
+    if(isAuthError(e.message)){
+      if(src==='muse'){museConnected=false;museData=null}
+      if(src==='google'){googleConnected=false;googleAbout=null}
+    }
+  }
   if(push){history=history.slice(0,histIdx+1);history.push({src,stack:JSON.parse(JSON.stringify(stack))});histIdx=history.length-1}
   renderAll();
+  return ok;
 }
 const refresh=()=>go(source,stack,false);
 function openRoot(src){
@@ -187,10 +208,18 @@ function openRoot(src){
   if(src==='google')return go('google',[{id:'root',name:t('googleDrive')}]);
   return go('local',[{id:localPaths.home,name:t('homeFolder')}]);
 }
+// Explorer behaviour: folders navigate, local files open in their default
+// app (double-click / Enter / Open), cloud files preview in-app since they
+// have no local copy. Preview stays on the context menu for every file.
 async function openEntry(e){
   if(e.isDir){
-    if(source==='local')return go('local',[{id:e.path,name:e.name}].length?[...stack,{id:e.path,name:e.name}]:stack);
+    if(source==='local')return go('local',[...stack,{id:e.path,name:e.name}]);
     return go(source,[...stack,{id:source==='muse'?e.rawId:e.id,name:e.name}]);
+  }
+  if(source==='local'){
+    const err=await api.open(e.path).catch(err=>err.message||String(err));
+    if(err)toast(t('openFail',{msg:err}));
+    return;
   }
   return preview(e);
 }
@@ -263,21 +292,21 @@ function renderAll(){renderSide();renderAddr();renderCmd();renderItems();renderD
 function renderSide(){
   const s=$('side');let h='';
   h+='<h4>'+esc(t('museDrive'))+'</h4>';
-  h+='<div class="item'+(source==='muse'&&!inTrash()?' on':'')+'" data-go="muse">'+sideIcon('cloud')+'<span>'+esc(t('museDrive'))+(museConnected?' ✓ '+esc(t('connected')):' · '+esc(t('notConnected')))+'</span></div>';
+  h+='<div class="item'+(source==='muse'&&!inTrash()?' on':'')+'" data-go="muse" data-drop-src="muse" data-drop-id="" data-drop-name="'+esc(t('museDrive'))+'">'+sideIcon('cloud')+'<span>'+esc(t('museDrive'))+(museConnected?' ✓ '+esc(t('connected')):' · '+esc(t('notConnected')))+'</span></div>';
   if(museData)h+='<div class="quota">'+esc(t('storageUsed',{used:fmtSize(museData.usageBytes),total:fmtSize(museData.quotaBytes)}))+'</div>';
   else if(museConnected&&museUsage&&museUsage.quotaBytes)h+='<div class="quota">'+esc(t('storageUsed',{used:fmtSize(museUsage.usageBytes),total:fmtSize(museUsage.quotaBytes)}))+'</div>';
-  if(source==='muse')h+='<div class="item'+(inTrash()?' on':'')+'" data-trash="muse">'+sideIcon('trash')+'<span>'+esc(t('trashBin'))+'</span></div>';
+  if(source==='muse')h+='<div class="item'+(inTrash()?' on':'')+'" data-trash="muse" data-drop-trash="muse">'+sideIcon('trash')+'<span>'+esc(t('trashBin'))+'</span></div>';
   h+='<h4>'+esc(t('googleDrive'))+'</h4>';
-  h+='<div class="item'+(source==='google'&&!inTrash()?' on':'')+'" data-go="google">'+sideIcon('cloud')+'<span>'+esc(t('googleDrive'))+(googleConnected?'':' · '+esc(t('notConnected')))+'</span></div>';
+  h+='<div class="item'+(source==='google'&&!inTrash()?' on':'')+'" data-go="google" data-drop-src="google" data-drop-id="root" data-drop-name="'+esc(t('googleDrive'))+'">'+sideIcon('cloud')+'<span>'+esc(t('googleDrive'))+(googleConnected?'':' · '+esc(t('notConnected')))+'</span></div>';
   if(googleAbout&&googleAbout.total)h+='<div class="quota">'+esc(t('storageUsed',{used:fmtSize(googleAbout.used),total:fmtSize(googleAbout.total)}))+'</div>';
-  if(source==='google')h+='<div class="item'+(inTrash()?' on':'')+'" data-trash="google">'+sideIcon('trash')+'<span>'+esc(t('trashBin'))+'</span></div>';
+  if(source==='google')h+='<div class="item'+(inTrash()?' on':'')+'" data-trash="google" data-drop-trash="google">'+sideIcon('trash')+'<span>'+esc(t('trashBin'))+'</span></div>';
   h+='<h4>'+esc(t('quickAccess'))+'</h4>';
   if(localPaths){
     const qa=['desktop','documents','downloads','pictures','music','videos'];
-    for(const k of qa)h+='<div class="item'+(source==='local'&&cur()&&cur().id===localPaths[k]?' on':'')+'" data-local="'+esc(localPaths[k])+'" data-name="'+esc(t(k))+'">'+sideIcon(k)+'<span>'+esc(t(k))+'</span></div>';
+    for(const k of qa)h+='<div class="item'+(source==='local'&&cur()&&cur().id===localPaths[k]?' on':'')+'" data-local="'+esc(localPaths[k])+'" data-name="'+esc(t(k))+'" data-drop-src="local" data-drop-id="'+esc(localPaths[k])+'" data-drop-name="'+esc(t(k))+'">'+sideIcon(k)+'<span>'+esc(t(k))+'</span></div>';
   }
   h+='<h4>'+esc(t('thisPC'))+'</h4>';
-  for(const d of localDrives)h+='<div class="item" data-local="'+esc(d.path)+'" data-name="'+esc(d.name)+'">'+sideIcon('drive')+'<span>'+esc(d.name)+'</span></div>';
+  for(const d of localDrives)h+='<div class="item" data-local="'+esc(d.path)+'" data-name="'+esc(d.name)+'" data-drop-src="local" data-drop-id="'+esc(d.path)+'" data-drop-name="'+esc(d.name)+'">'+sideIcon('drive')+'<span>'+esc(d.name)+'</span></div>';
   s.innerHTML=h;
   s.querySelectorAll('[data-go]').forEach(el=>el.onclick=()=>{
     const src=el.dataset.go;
@@ -290,6 +319,7 @@ function renderSide(){
     go(src,[{id:src==='muse'?null:'root',name:t(src==='muse'?'museDrive':'googleDrive')},{id:'__trash__',name:t('trashBin')}]);
   });
   s.querySelectorAll('[data-local]').forEach(el=>el.onclick=()=>go('local',[{id:el.dataset.local,name:el.dataset.name}]));
+  bindSidebarDrops(s);
 }
 function renderAddr(){
   $('addr').innerHTML=stack.map((c,i)=>'<span data-i="'+i+'">'+esc(c.name)+'</span>').join('<span>›</span>');
@@ -297,6 +327,7 @@ function renderAddr(){
   $('backBtn').disabled=histIdx<=0;$('fwdBtn').disabled=histIdx>=history.length-1;
   $('upBtn').disabled=stack.length<=1;
   $('search').placeholder=t('searchPh');
+  updateSearchClear();
   $('addr').title=source==='local'&&cur()?cur().id:'';
   $('addr').onclick=ev=>{if(ev.target.id!=='addrInput'&&!ev.target.dataset.i)editAddress()};
 }
@@ -379,13 +410,13 @@ function renderCmd(){
     cmdBtn('newFolder','',inTrash())+cmdBtn('upload','',source==='local'||inTrash())+'<div class="sep"></div>'+
     cmdBtn('cut','',!n||inTrash())+cmdBtn('copy','',!n)+cmdBtn('paste','',!clip||inTrash())+
     cmdBtn('rename','',!one||inTrash())+cmdBtn('del','',!n)+
-    (inTrash()?cmdBtn('restore','',!n):'')+cmdBtn('download','',!n||source==='local')+
+    (inTrash()?cmdBtn('restore','',!n)+cmdBtn('emptyTrash','',!entries.length):'')+cmdBtn('download','',!n||source==='local')+
     '<div class="sp"></div>'+
     '<button data-cmd="sort">'+esc(t('sort'))+': '+esc(t('sort'+sortKey[0].toUpperCase()+sortKey.slice(1)))+(sortAsc?' ↑':' ↓')+'</button>'+
     '<button data-cmd="view">'+esc(t('view'))+': '+esc(t('view'+viewMode[0].toUpperCase()+viewMode.slice(1)))+'</button>'+
     '<button data-cmd="settings">'+sideIcon('gear')+' '+esc(t('settings'))+'</button>';
   const acts={newFolder:doNewFolder,upload:doUpload,cut:doCut,copy:doCopy,paste:doPaste,rename:startRename,
-    del:()=>doDelete(false),restore:doRestore,download:doDownload,settings:openSettings,
+    del:()=>doDelete(false),restore:doRestore,emptyTrash:doEmptyTrash,download:doDownload,settings:openSettings,
     sort:e=>showMenu(e.clientX,e.clientY,['name','date','size','type'].map(k=>({label:(sortKey===k?(sortAsc?'↑ ':'↓ '):'')+t('sort'+k[0].toUpperCase()+k.slice(1)),fn:()=>setSort(k)}))),
     view:e=>showMenu(e.clientX,e.clientY,['grid','list','details'].map(k=>({label:t('view'+k[0].toUpperCase()+k.slice(1)),fn:()=>{viewMode=k;localStorage.setItem('view',k);renderAll()}})))};
   $('cmd').querySelectorAll('button').forEach(b=>b.onclick=e=>acts[b.dataset.cmd]&&acts[b.dataset.cmd](e));
@@ -397,7 +428,12 @@ function renderItems(){
   const col=(k,label,style)=>'<button data-sort="'+k+'" class="'+(sortKey===k?'on':'')+'" style="'+style+'" aria-sort="'+(sortKey===k?(sortAsc?'ascending':'descending'):'none')+'">'+esc(label)+(sortKey===k?(sortAsc?' ↑':' ↓'):'')+'</button>';
   $('head').innerHTML=col('name',t('colName'),'flex:1;padding-left:30px')+col('date',t('colDate'),'width:170px')+col('type',t('colType'),'width:110px')+col('size',t('colSize'),'width:90px;text-align:right');
   $('head').querySelectorAll('button').forEach(b=>b.onclick=ev=>{ev.stopPropagation();setSort(b.dataset.sort);$('view').focus()});
-  if(!shown.length){box.innerHTML='<div id="empty">'+folderSvg()+'<br>'+esc(t('empty'))+'</div>';return}
+  if(!shown.length){
+    box.innerHTML=query
+      ?'<div id="empty">'+folderSvg()+'<br>'+esc(t('noResults',{q:query}))+'<br><button id="emptyClear" type="button">'+esc(t('clearSearch'))+'</button></div>'
+      :'<div id="empty">'+folderSvg()+'<br>'+esc(t('empty'))+'</div>';
+    const ec=$('emptyClear');if(ec)ec.onclick=()=>clearSearch(false);
+    return}
   box.innerHTML=shown.map(e=>{
     const cls='entry'+(selected.has(e.id)?' sel':'')+(e.id===focusId?' focus':'')+(clip&&clip.mode==='cut'&&clip.source===source&&clip.items.some(x=>x.id===e.id)?' cut':'');
     if(viewMode==='details')
@@ -442,6 +478,15 @@ function renderStatus(){
 // ---------- Selection, menus, drag ----------
 function entryById(id){return shown.find(e=>e.id===id)}
 function selectOnly(id){selected=new Set(id?[id]:[]);anchor=id;focusId=id;renderItems();renderCmd();renderDetails();renderStatus()}
+// Explorer-style Invert selection (Ctrl+Shift+I): pick a few items, invert,
+// and act on everything else. Works on the shown (searched) items only.
+function invertSelection(){
+  if(!shown.length)return;
+  selected=new Set(shown.filter(e=>!selected.has(e.id)).map(e=>e.id));
+  anchor=focusId&&selected.has(focusId)?focusId:(shown.find(e=>selected.has(e.id))||{}).id||null;
+  if(!focusId||!selected.has(focusId))focusId=anchor;
+  renderItems();renderCmd();renderDetails();renderStatus();
+}
 function bindItem(el){
   const id=el.dataset.id;
   el.addEventListener('click',ev=>{
@@ -527,9 +572,11 @@ $('view').addEventListener('contextmenu',ev=>{
   ev.preventDefault();
   showMenu(ev.clientX,ev.clientY,[
     {label:t('newFolder'),fn:doNewFolder,disabled:inTrash()},
-    ...(source==='local'?[{label:t('newText'),fn:doNewText}]:[{label:t('upload'),fn:doUpload,disabled:inTrash()}]),
+    ...(source==='local'?[{label:t('newText'),fn:doNewText}]:[{label:t('upload'),fn:doUpload,disabled:inTrash()},{label:t('uploadFolder'),fn:doUploadFolder,disabled:inTrash()}]),
     {label:t('paste'),fn:doPaste,disabled:!clip||inTrash()},
     {label:t('selectAll'),fn:()=>{selected=new Set(shown.map(e=>e.id));renderItems();renderCmd();renderDetails();renderStatus()}},
+    {label:t('invertSelection'),fn:invertSelection,disabled:!shown.length},
+    ...(inTrash()?[{label:t('emptyTrash'),fn:doEmptyTrash,disabled:!entries.length}]:[]),
     {label:t('copyPath'),fn:doCopyFolderPath},
     {label:t('refresh'),fn:refresh}]);
 });
@@ -554,6 +601,74 @@ async function dropInto(ev,destEntry){
     else await moveIds(drag.ids,destEntry);
     refresh();
   }catch(err){toast(err.message||String(err))}
+}
+// Sidebar drop targets, like Explorer's navigation pane: drag items onto
+// Muse Drive / Google Drive / a quick-access folder or drive to move them
+// (Ctrl-drag copies), drag onto Trash to trash them, or drop files from
+// Explorer onto any of them to copy/upload there without opening it first.
+async function trashIds(ids){
+  const list=entries.filter(e=>ids.includes(e.id));
+  if(!list.length||inTrash())return;
+  if(source==='local')await api.trash(list.map(e=>e.path));
+  else if(source==='google')await api.googleTrash(list.map(e=>e.id),true);
+  else for(const e of list)await api.museAction(e.isDir?'trashFolder':'trashFile',{id:e.rawId});
+  selected.clear();
+}
+async function sidebarDrop(ev,el){
+  const trashSrc=el.dataset.dropTrash,targetSrc=el.dataset.dropSrc;
+  const targetId=el.dataset.dropId||'',targetName=el.dataset.dropName||'';
+  const files=[...ev.dataTransfer.files];
+  if(files.length){
+    if(trashSrc||!targetSrc)return;
+    const paths=files.map(f=>api.filePath(f)).filter(Boolean);
+    if(!paths.length)return;
+    if(targetSrc==='local')await api.paste(paths,targetId,'copy');
+    else if(targetSrc==='google')await api.googleUpload(paths,targetId);
+    else await api.museUpload(paths,targetId||null);
+    if(targetSrc===source)await refresh();else toast(t('dropDone',{name:targetName}));
+    return;
+  }
+  const raw=ev.dataTransfer.getData('text/musedrive');
+  if(!raw)return;
+  const drag=JSON.parse(raw);
+  if(trashSrc){
+    if(drag.source!==trashSrc||drag.source!==source)return;
+    await trashIds(drag.ids);await refresh();return;
+  }
+  if(drag.source!==targetSrc||drag.source!==source){toast(t('dropSameDrive'));return}
+  const list=entries.filter(e=>drag.ids.includes(e.id));
+  const dest=targetSrc==='local'?{id:targetId,path:targetId,name:targetName,isDir:true}
+    :targetSrc==='google'?{id:targetId,name:targetName,isDir:true}
+    :{id:targetId?'f'+targetId:null,rawId:targetId||null,name:targetName,isDir:true};
+  const intoSelf=list.some(e=>e.isDir&&(
+    (targetSrc==='local'&&(e.path===targetId||targetId.startsWith(e.path.replace(/[\\/]+$/,'')+'\\')||targetId.startsWith(e.path.replace(/[\\/]+$/,'')+'/')))||
+    (targetSrc==='google'&&e.id===targetId)||
+    (targetSrc==='muse'&&targetId&&e.rawId===targetId)));
+  if(intoSelf){toast(t('copyIntoSelf'));return}
+  const here=targetSrc==='local'?cur()&&cur().id===targetId
+    :targetSrc==='google'?cur()&&cur().id===targetId
+    :!targetId&&cur()&&cur().id===null;
+  if(here&&!(ev.ctrlKey||ev.metaKey))return;
+  if(ev.ctrlKey||ev.metaKey)await copyIds(drag.ids,dest);
+  else await moveIds(drag.ids,dest);
+  await refresh();
+}
+function bindSidebarDrops(s){
+  s.querySelectorAll('[data-drop-src],[data-drop-trash]').forEach(el=>{
+    el.addEventListener('dragover',ev=>{
+      const types=[...(ev.dataTransfer.types||[])];
+      if(!types.includes('Files')&&!types.includes('text/musedrive'))return;
+      if(el.dataset.dropTrash&&types.includes('Files')&&!types.includes('text/musedrive'))return;
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect=(ev.ctrlKey||ev.metaKey)||types.includes('Files')?'copy':'move';
+      el.classList.add('drop');
+    });
+    el.addEventListener('dragleave',()=>el.classList.remove('drop'));
+    el.addEventListener('drop',async ev=>{
+      ev.preventDefault();ev.stopPropagation();el.classList.remove('drop');
+      try{await sidebarDrop(ev,el)}catch(err){toast(err.message||String(err))}
+    });
+  });
 }
 async function moveIds(ids,destEntry){
   const list=entries.filter(e=>ids.includes(e.id));
@@ -696,6 +811,15 @@ const doUpload=()=>guard(async()=>{
   else if(source==='muse')await api.museUpload(paths,cur().id);
   refresh();
 });
+// Whole folders upload with their contents, like dropping a folder from
+// Explorer onto the window or a sidebar drive.
+const doUploadFolder=()=>guard(async()=>{
+  const paths=await api.pickFolder();
+  if(!paths.length)return;
+  if(source==='google')await api.googleUpload(paths,cur().id);
+  else if(source==='muse')await api.museUpload(paths,cur().id);
+  refresh();
+});
 function doCut(){if(selected.size){clip={source,items:selEntries().map(e=>({...e})),mode:'cut'};renderItems();renderCmd()}}
 function doCopy(){if(selected.size){clip={source,items:selEntries().map(e=>({...e})),mode:'copy'};renderItems();renderCmd()}}
 // Pasting a folder into itself or one of its subfolders can never finish:
@@ -745,6 +869,17 @@ const doRestore=()=>guard(async()=>{
   if(source==='google')await api.googleTrash(list.map(e=>e.id),false);
   else if(source==='muse')for(const e of list)
     await api.museAction(e.isDir?'restoreFolder':'restoreFile',{id:e.rawId});
+  selected.clear();refresh();
+});
+// Empty the whole trash at once (Explorer's "Empty Recycle Bin"), instead
+// of selecting everything first. Trash exists only for Muse/Google here.
+const doEmptyTrash=()=>guard(async()=>{
+  if(!inTrash()||!entries.length)return;
+  const list=[...entries];
+  if(!await api.confirm(t('emptyTrashMsg',{n:list.length}),t('deleteDetail')))return;
+  if(source==='google')await api.googleDelete(list.map(e=>e.id));
+  else for(const e of list)
+    await api.museAction(e.isDir?'deleteFolderForever':'deleteFileForever',{id:e.rawId});
   selected.clear();refresh();
 });
 const doDownload=()=>guard(async()=>{
@@ -878,6 +1013,7 @@ document.addEventListener('keydown',ev=>{
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='a'){ev.preventDefault();selected=new Set(shown.map(e=>e.id));renderItems();renderCmd();renderDetails();renderStatus()}
   else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&k.toLowerCase()==='c'){ev.preventDefault();doCopyPath()}
   else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&k.toLowerCase()==='n'){ev.preventDefault();if(!inTrash())doNewFolder()}
+  else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&k.toLowerCase()==='i'){ev.preventDefault();invertSelection()}
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='c')doCopy();
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='x')doCut();
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='v')doPaste();
@@ -890,7 +1026,7 @@ document.addEventListener('keydown',ev=>{
   else if(ev.altKey&&k==='ArrowRight')$('fwdBtn').click();
   else if(ev.altKey&&k==='ArrowUp')$('upBtn').click();
   else if(k==='F5'||((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='r')){ev.preventDefault();refresh()}
-  else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='f'){ev.preventDefault();$('search').focus();$('search').select()}
+  else if((ev.ctrlKey||ev.metaKey)&&(k.toLowerCase()==='f'||k.toLowerCase()==='e')){ev.preventDefault();$('search').focus();$('search').select()}
   else if(k==='ContextMenu'||(ev.shiftKey&&k==='F10')){ev.preventDefault();openFocusMenu()}
   else if(k==='ArrowLeft'||k==='ArrowRight'||k==='ArrowUp'||k==='ArrowDown'){
     ev.preventDefault();
@@ -914,7 +1050,28 @@ $('backBtn').onclick=()=>{if(histIdx>0){histIdx--;const h=history[histIdx];go(h.
 $('fwdBtn').onclick=()=>{if(histIdx<history.length-1){histIdx++;const h=history[histIdx];go(h.src,JSON.parse(JSON.stringify(h.stack)),false)}};
 $('upBtn').onclick=()=>{if(stack.length>1)go(source,stack.slice(0,-1))};
 $('refreshBtn').onclick=refresh;
-$('search').addEventListener('input',e=>{query=e.target.value.trim().toLowerCase();renderItems();renderStatus()});
+// Search box, Explorer-style: a × button appears while a query is typed,
+// Esc clears it and returns focus to the file list, and Enter (or
+// ArrowDown) jumps straight to the first match so the keyboard flow
+// search -> Enter -> open works without reaching for the mouse.
+function updateSearchClear(){
+  const b=$('searchClear');if(!b)return;
+  b.style.display=$('search').value?'block':'none';
+  b.title=t('clearSearch');b.setAttribute('aria-label',t('clearSearch'));
+}
+function clearSearch(refocusSearch){
+  query='';$('search').value='';updateSearchClear();
+  renderItems();renderStatus();
+  if(refocusSearch)$('search').focus();else $('view').focus();
+}
+$('search').addEventListener('input',e=>{query=e.target.value.trim().toLowerCase();updateSearchClear();renderItems();renderStatus()});
+$('searchClear').addEventListener('click',()=>clearSearch(true));
+$('search').addEventListener('keydown',ev=>{
+  if(ev.key==='Escape'){ev.preventDefault();clearSearch(false)}
+  else if((ev.key==='Enter'||ev.key==='ArrowDown')&&shown.length){
+    ev.preventDefault();selectOnly(shown[0].id);$('view').focus();scrollFocus();
+  }
+});
 
 
 // Explorer-style mouse extras: side buttons go back/forward, and
@@ -939,13 +1096,14 @@ async function openSettings(){
     '<h3>'+esc(t('museDrive'))+' — '+esc(museConnected?'✓ '+t('connected'):t('notConnected'))+'</h3>'+
     (museConnected&&museUsage&&museUsage.quotaBytes?'<p>'+esc(t('storageUsed',{used:fmtSize(museUsage.usageBytes),total:fmtSize(museUsage.quotaBytes)}))+'</p>':'')+
     '<p>'+esc(t('museSetup'))+'</p><p>'+esc(t('museConnectHint'))+'</p>'+
-    (museConnState&&museConnState!=='connected'?'<p><b>'+esc(museConnText())+'</b></p>':'')+
+    (museConnState&&museConnState!=='connected'?'<p><b>'+esc(museConnText())+'</b>'+(museConnDetail?'<br><small>'+esc(museConnDetail)+'</small>':'')+'</p>':'')+
     '<button id="museConnectBtn">'+esc(t('connect'))+'</button>'+
     (museConnected?'<button class="ghost" id="museDiscBtn">'+esc(t('disconnect'))+'</button>':'')+
     (museConnState==='installing'?'<h4>'+esc(t('museNoSpaceTitle'))+'</h4><p>'+esc(t('museNoSpaceBody'))+'</p>':'')+
     '<button class="ghost" id="spaceGuideBtn">'+esc(t('spaceGuide'))+'</button>'+
     '<h3>'+esc(t('googleDrive'))+' — '+esc(googleConnected?t('connected')+(googleEmail?' ('+googleEmail+')':''):t('notConnected'))+'</h3>'+
     '<p>'+esc(t('googleSetup'))+'</p>'+
+    (googleConnState&&googleConnState!=='connected'?'<p><b>'+esc(googleConnText())+'</b>'+(googleConnDetail?'<br><small>'+esc(googleConnDetail)+'</small>':'')+'</p>':'')+
     '<button id="gConnectBtn">'+esc(t('connect'))+'</button>'+
     (googleConnected?'<button class="ghost" id="gDiscBtn">'+esc(t('disconnect'))+'</button>':'')+
     '<h3>🌐 '+esc(t('language'))+'</h3><p>'+
@@ -987,8 +1145,21 @@ function museConnText(){
   return '';
 }
 api.onMuseConnectStatus(d=>{
-  museConnState=(d&&d.state)||'';museConnReason=(d&&d.reason)||'';
+  museConnState=(d&&d.state)||'';museConnReason=(d&&d.reason)||'';museConnDetail=(d&&d.detail)||'';
   if(museConnState==='failed')toast(museConnText());
+  if($('settingsModal').style.display==='flex')openSettings();
+  renderSide();
+});
+function googleConnText(){
+  if(googleConnState==='waiting-login')return t('googleWaitingLogin');
+  if(googleConnState==='searching')return t('googleSearching');
+  if(googleConnState==='opening')return t('googleOpening');
+  if(googleConnState==='failed')return t('googleConnectFailed');
+  return '';
+}
+api.onGoogleConnectStatus(d=>{
+  googleConnState=(d&&d.state)||'';googleConnReason=(d&&d.reason)||'';googleConnDetail=(d&&d.detail)||'';
+  if(googleConnState==='failed')toast(googleConnText());
   if($('settingsModal').style.display==='flex')openSettings();
   renderSide();
 });
@@ -1007,9 +1178,20 @@ api.onMuseConnected(async(d)=>{
   localDrives=await api.drives();
   const ms=await api.museStatus();museConnected=ms.connected;if(ms.quotaBytes)museUsage={usageBytes:ms.usageBytes,quotaBytes:ms.quotaBytes};
   const gs=await api.googleStatus();googleConnected=gs.connected;googleEmail=gs.email||'';
-  if(googleConnected)googleAbout=await api.googleAbout().catch(()=>null);
+  if(googleConnected){
+    // Verify the saved Google session at startup too: a stored flag alone
+    // must not keep the sidebar claiming "connected" after it expires.
+    try{googleAbout=await api.googleAbout()}
+    catch(e){googleAbout=null;
+      if(isAuthError(e&&e.message)){googleConnected=false;googleEmail='';toast(t('googleSessionExpired'))}}
+  }
   if(museConnected){
-    try{await openRoot('muse');return}catch(e){}
+    // go() swallows load errors, so check its result: a dead session must
+    // not strand the user on an empty Muse Drive that still says connected.
+    if(await openRoot('muse'))return;
+    await go('local',[{id:localPaths.home,name:t('homeFolder')}],false);
+    openSettings();
+    return;
   }
   await go('local',[{id:localPaths.home,name:t('homeFolder')}]);
 })();
