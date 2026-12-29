@@ -26,26 +26,29 @@ Download the latest `MuseDrive-Setup-x.y.z.exe` from [Releases](https://github.c
 
 ## Connect Muse Drive
 
+This app uses a **Muse Drive space in your own Muse account**. If you already have one:
+
 1. Open **Settings** (top right) and press **Connect** under Muse Drive.
 2. A sign-in window opens. Sign in to Muse, then open **Muse Drive** once from the space list.
 3. The app finds your drive automatically, the window closes, and your files appear in the main screen.
 
-Only the sign-in step uses a web window; everything after that is the app's own screen. Your session is kept in the app, so you normally sign in just once. If Muse asks you to sign in again later, reconnect the same way.
+**First time, no Muse Drive space yet?** Ask your Muse to build one. Open Settings in this app, copy the ready-made prompt under "No Muse Drive space yet?", and paste it to your Muse. It describes the space and the actions this app needs (list, upload, download, rename, move, trash, delete). When your Muse has built it, press **Connect** here again.
+
+Only the sign-in step uses a web window; everything after that is the app's own screen. Your session is kept in the app, so you normally sign in just once. If Muse asks you to sign in again later, reconnect the same way. Google Drive and local files work fully even without a Muse Drive space.
 
 Honest note: Muse does not offer a public API or API key for Drive spaces. The app talks to your own Muse Drive space with your signed-in session — the same connection the space itself uses. That means it can break if Muse changes how spaces work, and reconnecting may be needed from time to time.
 
 ## Connect Google Drive
 
-Google requires every app to use its own OAuth client, and this open-source app cannot ship a shared secret. So you create a free one of your own — it takes a few minutes, once:
+Just sign in — no keys to create, nothing to configure:
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com/), create a project (any name).
-2. Open **APIs & Services → Library**, search for **Google Drive API**, and enable it.
-3. Open **APIs & Services → Credentials → Create credentials → OAuth client ID**, choose **Desktop app**, and create it.
-4. If asked, set up the consent screen first: External, add your own email as a test user.
-5. Copy the **client ID** (and the client secret, if one is shown).
-6. In this app, open **Settings**, paste them under Google Drive, press **Save**, then **Connect** and sign in with Google in your browser.
+1. Open **Settings** and press **Connect** under Google Drive.
+2. A Google sign-in window opens. Sign in with the account whose Drive you want to use.
+3. The window closes and your Google Drive files appear in the main screen.
 
-Your files travel directly between this app and Google. Tokens are stored encrypted with Windows' built-in protection (DPAPI) in your user profile, never in the code.
+The app keeps your sign-in session, the same way it does for Muse, and manages your files through the same connection the Google Drive web page itself uses. Your password is only ever entered on Google's own sign-in page; the app never sees it.
+
+Honest note: this uses your signed-in web session rather than an official API key, so if Google expires the session or changes how its Drive page works, you may need to reconnect, and a feature could break until the app is updated.
 
 ## Frequently asked questions
 
@@ -53,7 +56,7 @@ Your files travel directly between this app and Google. Tokens are stored encryp
 
 **Where are my files stored?** Muse Drive files stay in your Muse space, Google files stay in Google Drive, local files stay on your PC. Downloads go to your Downloads folder.
 
-**Is my password safe?** The app never sees your Muse or Google password. Muse sign-in happens in Muse's own page; Google sign-in happens in your browser.
+**Is my password safe?** The app never sees your Muse or Google password. Muse sign-in happens in Muse's own page; Google sign-in happens on Google's own page.
 
 **Why the SmartScreen warning?** The installer is not code-signed yet. The source is here for anyone to read and build.
 

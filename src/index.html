@@ -498,6 +498,20 @@ $('upBtn').onclick=()=>{if(stack.length>1)go(source,stack.slice(0,-1))};
 $('refreshBtn').onclick=refresh;
 $('search').addEventListener('input',e=>{query=e.target.value.trim().toLowerCase();renderItems();renderStatus()});
 
+
+const MUSE_SPACE_PROMPT = [
+'Build me a Muse Drive space (name: "Muse Drive", slug: muse-drive): a personal file drive inside Muse, like Google Drive, using my Muse storage.',
+'It must expose these actions so the Muse Drive Windows app can connect to it:',
+'- getDrive {} -> { files: [{id, name, size, mime, folderId, trashed, starred, url, updatedAt}], folders: [{id, name, parentId, trashed, updatedAt}], usageBytes, quotaBytes }',
+'- uploadFile {name, mime, folderId, dataBase64} (up to 100 MB per file)',
+'- createFolder {name, parentId}, renameFile {id, name}, renameFolder {id, name}',
+'- trashFile {id}, trashFolder {id}, restoreFile {id}, restoreFolder {id}',
+'- deleteFileForever {id}, deleteFolderForever {id}',
+'- moveFile {id, folderId}, moveFolder {id, parentId}, duplicateFile {id, folderId}',
+'folderId/parentId are null at the root. File url must let me download and preview the file.',
+'The space screen itself should also let me browse, upload, download, preview, rename, move and delete files and folders, with a trash bin and storage usage shown.'
+].join('\n');
+
 // ---------- Settings ----------
 async function openSettings(){
   const gs=await api.googleStatus();
@@ -507,11 +521,11 @@ async function openSettings(){
     '<p>'+esc(t('museSetup'))+'</p><p>'+esc(t('museConnectHint'))+'</p>'+
     '<button id="museConnectBtn">'+esc(t('connect'))+'</button>'+
     (museConnected?'<button class="ghost" id="museDiscBtn">'+esc(t('disconnect'))+'</button>':'')+
+    '<h4>'+esc(t('museNoSpaceTitle'))+'</h4><p>'+esc(t('museNoSpaceBody'))+'</p>'+
+    '<textarea id="musePrompt" readonly rows="6" style="width:100%">'+esc(MUSE_SPACE_PROMPT)+'</textarea>'+
+    '<button class="ghost" id="copyPromptBtn">'+esc(t('copyPrompt'))+'</button>'+
     '<h3>☁️ '+esc(t('googleDrive'))+' — '+esc(googleConnected?t('connected')+(googleEmail?' ('+googleEmail+')':''):t('notConnected'))+'</h3>'+
     '<p>'+esc(t('googleSetup'))+'</p>'+
-    '<label>'+esc(t('clientId'))+'</label><input type="text" id="gClientId" placeholder="xxxx.apps.googleusercontent.com">'+
-    '<label>'+esc(t('clientSecret'))+'</label><input type="password" id="gClientSecret">'+
-    '<button id="gSaveBtn" class="ghost">'+esc(t('save'))+'</button>'+
     '<button id="gConnectBtn">'+esc(t('connect'))+'</button>'+
     (googleConnected?'<button class="ghost" id="gDiscBtn">'+esc(t('disconnect'))+'</button>':'')+
     '<h3>🌐 '+esc(t('language'))+'</h3><p>'+
@@ -521,19 +535,13 @@ async function openSettings(){
   $('settingsModal').style.display='flex';
   $('settingsClose').onclick=()=>$('settingsModal').style.display='none';
   $('museConnectBtn').onclick=()=>guard(async()=>{await api.museConnect()});
+  $('copyPromptBtn').onclick=async()=>{
+    try{await navigator.clipboard.writeText(MUSE_SPACE_PROMPT)}
+    catch(e){$('musePrompt').select();document.execCommand('copy')}
+    toast(t('promptCopied'));};
   const md=$('museDiscBtn');if(md)md.onclick=()=>guard(async()=>{
     await api.museDisconnect();museConnected=false;museData=null;openSettings();renderAll()});
-  $('gSaveBtn').onclick=()=>guard(async()=>{
-    await api.googleSetClient($('gClientId').value,$('gClientSecret').value);toast(t('save'))});
-  $('gConnectBtn').onclick=()=>guard(async()=>{
-    if($('gClientId').value.trim())
-      await api.googleSetClient($('gClientId').value,$('gClientSecret').value);
-    const r=await api.googleConnect();
-    googleConnected=true;googleEmail=r.email||'';
-    googleAbout=await api.googleAbout().catch(()=>null);
-    $('settingsModal').style.display='none';
-    openRoot('google');
-  });
+  $('gConnectBtn').onclick=()=>guard(async()=>{await api.googleConnect()});
   const gd=$('gDiscBtn');if(gd)gd.onclick=()=>guard(async()=>{
     await api.googleDisconnect();googleConnected=false;googleEmail='';googleAbout=null;openSettings();renderAll()});
   $('settingsBox').querySelectorAll('[data-lang]').forEach(b=>b.onclick=()=>{
@@ -546,6 +554,14 @@ $('settingsModal').addEventListener('click',e=>{if(e.target.id==='settingsModal'
 // ---------- Init ----------
 api.onDownloadDone(p=>toast(t('downloadDone',{p})));
 api.onUpdateStatus(m=>toast(m));
+api.onGoogleConnected(async(d)=>{
+  googleConnected=true;googleEmail=(d&&d.email)||'';
+  googleAbout=await api.googleAbout().catch(()=>null);
+  $('settingsModal').style.display='none';
+  toast(t('googleDrive')+': '+t('connected'));
+  openRoot('google');
+});
+api.onMuseNoSpace(()=>{openSettings();toast(t('museNoSpaceTitle'))});
 api.onMuseConnected(async()=>{
   museConnected=true;
   $('settingsModal').style.display='none';

@@ -1,12 +1,11 @@
 // Muse Drive — native Windows file manager.
 // Main screen is this app's own UI. Muse and Google Drive are connected
-// accounts; only the Muse sign-in step opens a web window.
+// accounts; only the sign-in steps open a web window.
 const { app, BrowserWindow, ipcMain, shell, dialog, nativeTheme, session, safeStorage } = require('electron');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
 const os = require('os');
-const http = require('http');
 const crypto = require('crypto');
 const I18N = require('./i18n');
 let lang = 'en';
@@ -163,131 +162,131 @@ async function saveDownload(name, buf) {
   return dest;
 }
 
-// ---------- Google Drive (direct OAuth, user's own client ID) ----------
-const G_SCOPE = 'https://www.googleapis.com/auth/drive';
+// ---------- Google Drive (sign-in session, same approach as Muse) ----------
+// No OAuth client ID and no API key of our own. The user signs in to Google
+// in a web window once; the app keeps that session and talks to the same
+// internal Drive endpoint the Drive web page itself uses
+// (clients6.google.com/drive/v2internal), authenticated with the session
+// cookies plus a SAPISIDHASH header derived from the SAPISID cookie — the
+// approach public tools such as yt-dlp use to list Drive folders from a
+// signed-in browser session. The web page's own client key is read from the
+// page at runtime; nothing secret is shipped in the code. If the session
+// expires, connecting again refreshes it.
+const googleSession = () => session.fromPartition('persist:google');
+let googleKey = '', googleVersion = '';
 ipcMain.handle('google-status', () => ({
-  hasClient: !!(S().googleClientId), connected: !!(S().googleTokens && S().googleTokens.refresh_token),
-  email: S().googleEmail || ''
+  connected: !!S().googleConnected, email: S().googleEmail || ''
 }));
-ipcMain.handle('google-set-client', (_e, id, secret) => {
-  S().googleClientId = (id || '').trim(); S().googleClientSecret = (secret || '').trim(); saveS(); return true;
+ipcMain.handle('google-disconnect', async () => {
+  delete S().googleConnected; delete S().googleEmail; delete S().googleRootId;
+  delete S().googleTokens; delete S().googleClientId; delete S().googleClientSecret;
+  googleKey = ''; saveS();
+  await googleSession().clearStorageData().catch(() => {});
+  return true;
 });
-ipcMain.handle('google-disconnect', () => { delete S().googleTokens; delete S().googleEmail; saveS(); return true; });
-ipcMain.handle('google-connect', async () => {
-  const clientId = S().googleClientId, clientSecret = S().googleClientSecret || '';
-  if (!clientId) throw new Error(t('googleNeedClient'));
-  const verifier = crypto.randomBytes(32).toString('base64url');
-  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
-  const state = crypto.randomBytes(16).toString('hex');
-  const code = await new Promise((resolve, reject) => {
-    const server = http.createServer((req, res) => {
-      const u = new URL(req.url, 'http://127.0.0.1');
-      if (u.pathname !== '/oauth2callback') { res.writeHead(404); res.end(); return; }
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end('<h2>Muse Drive</h2><p>' + t('googleCloseTab') + '</p>');
-      server.close();
-      if (u.searchParams.get('state') !== state) reject(new Error('state mismatch'));
-      else if (u.searchParams.get('code')) resolve(u.searchParams.get('code'));
-      else reject(new Error(u.searchParams.get('error') || 'cancelled'));
-    });
-    server.listen(0, '127.0.0.1', () => {
-      const port = server.address().port;
-      server._redirect = `http://127.0.0.1:${port}/oauth2callback`;
-      const auth = new URL('https://accounts.google.com/o/oauth2/v2/auth');
-      auth.search = new URLSearchParams({ client_id: clientId, redirect_uri: server._redirect,
-        response_type: 'code', scope: G_SCOPE, access_type: 'offline', prompt: 'consent',
-        code_challenge: challenge, code_challenge_method: 'S256', state }).toString();
-      shell.openExternal(auth.toString());
-    });
-    setTimeout(() => { server.close(); reject(new Error(t('googleTimeout'))); }, 5 * 60 * 1000);
-    server._getRedirect = () => server._redirect;
-    googleConnectRedirect = () => server._redirect;
-  });
-  const body = new URLSearchParams({ code, client_id: clientId, redirect_uri: googleConnectRedirect(),
-    grant_type: 'authorization_code', code_verifier: verifier });
-  if (clientSecret) body.set('client_secret', clientSecret);
-  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body });
-  const tok = await r.json();
-  if (!r.ok) throw new Error(tok.error_description || tok.error || 'token error');
-  tok.expires_at = Date.now() + (tok.expires_in || 3600) * 1000;
-  S().googleTokens = tok; saveS();
-  const about = await gApi('/drive/v3/about?fields=user,storageQuota');
-  S().googleEmail = (about.user && about.user.emailAddress) || ''; saveS();
-  return { email: S().googleEmail };
-});
-let googleConnectRedirect = () => '';
-async function gToken() {
-  const tok = S().googleTokens;
-  if (!tok) throw new Error(t('googleNotConnected'));
-  if (tok.access_token && tok.expires_at > Date.now() + 60000) return tok.access_token;
-  const body = new URLSearchParams({ client_id: S().googleClientId, grant_type: 'refresh_token',
-    refresh_token: tok.refresh_token });
-  if (S().googleClientSecret) body.set('client_secret', S().googleClientSecret);
-  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', body });
-  const j = await r.json();
-  if (!r.ok) throw new Error(j.error_description || j.error || 'token refresh failed');
-  Object.assign(tok, j); tok.expires_at = Date.now() + (j.expires_in || 3600) * 1000; saveS();
-  return tok.access_token;
+async function googleAuthHeaders() {
+  const cookies = await googleSession().cookies.get({ url: 'https://drive.google.com' });
+  const sapisid = (cookies.find(c => c.name === 'SAPISID') ||
+    cookies.find(c => c.name === '__Secure-3PAPISID') || {}).value;
+  if (!sapisid) throw new Error(t('googleNotConnected'));
+  const ts = Math.floor(Date.now() / 1000);
+  const hash = crypto.createHash('sha1')
+    .update(`${ts} ${sapisid} https://drive.google.com`).digest('hex');
+  const headers = { Authorization: `SAPISIDHASH ${ts}_${hash}`,
+    Origin: 'https://drive.google.com', 'x-goog-authuser': '0' };
+  if (googleVersion) headers['X-Goog-Drive-Client-Version'] = googleVersion;
+  return headers;
 }
-async function gApi(pathname, opts = {}) {
-  const r = await fetch('https://www.googleapis.com' + pathname, {
-    ...opts, headers: { Authorization: 'Bearer ' + await gToken(), ...(opts.headers || {}) }
-  });
-  if (!r.ok) { const j = await r.json().catch(() => ({}));
-    throw new Error((j.error && j.error.message) || ('Google Drive error ' + r.status)); }
-  return opts.raw ? r : r.json();
+async function googleRefreshKey() {
+  const r = await googleSession().fetch('https://drive.google.com/drive/my-drive');
+  const html = await r.text();
+  const key = html.match(/AIza[0-9A-Za-z_-]{35}/);
+  if (key) googleKey = key[0];
+  const ver = html.match(/"driveVersion"\s*:\s*"([^"]+)"/) ||
+    html.match(/drive[_-]?version["']?\s*[:=]\s*["']([^"']+)["']/i);
+  if (ver) googleVersion = ver[1];
+  return !!googleKey;
 }
-const G_FIELDS = 'files(id,name,mimeType,size,modifiedTime,parents,trashed,thumbnailLink),nextPageToken';
+async function gApi(pathname, opts = {}, retry = true) {
+  if (!googleKey) await googleRefreshKey();
+  const sep = pathname.includes('?') ? '&' : '?';
+  const url = 'https://clients6.google.com' + pathname +
+    (googleKey ? sep + 'key=' + encodeURIComponent(googleKey) : '');
+  const r = await googleSession().fetch(url, { ...opts,
+    headers: { ...(await googleAuthHeaders()), ...(opts.headers || {}) } });
+  if ((r.status === 401 || r.status === 403) && retry) {
+    googleKey = '';
+    if (await googleRefreshKey()) return gApi(pathname, opts, false);
+  }
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    throw new Error((j.error && (j.error.message || j.error)) ||
+      (r.status === 401 || r.status === 403 ? t('googleSessionExpired')
+        : 'Google Drive error ' + r.status));
+  }
+  return opts.raw ? r : r.json().catch(() => ({}));
+}
+const G_FIELDS = 'items(id,title,mimeType,fileSize,modifiedDate,parents(id),thumbnailLink,explicitlyTrashed),nextPageToken';
 function gEntry(f) {
-  return { id: f.id, name: f.name, isDir: f.mimeType === 'application/vnd.google-apps.folder',
-    size: Number(f.size || 0), mtime: f.modifiedTime ? Date.parse(f.modifiedTime) : 0,
-    mime: f.mimeType, ext: path.extname(f.name).slice(1).toLowerCase(), thumb: f.thumbnailLink || '' };
+  return { id: f.id, name: f.title, isDir: f.mimeType === 'application/vnd.google-apps.folder',
+    size: Number(f.fileSize || 0), mtime: f.modifiedDate ? Date.parse(f.modifiedDate) : 0,
+    mime: f.mimeType, ext: path.extname(f.title || '').slice(1).toLowerCase(),
+    thumb: f.thumbnailLink || '' };
 }
-ipcMain.handle('google-about', async () => {
-  const a = await gApi('/drive/v3/about?fields=user,storageQuota');
-  return { email: a.user && a.user.emailAddress,
-    used: Number(a.storageQuota && a.storageQuota.usage || 0),
-    total: Number(a.storageQuota && a.storageQuota.limit || 0) };
-});
+async function googleAbout() {
+  const a = await gApi('/drive/v2internal/about?fields=user,quotaBytesTotal,quotaBytesUsed,rootFolderId');
+  if (a.rootFolderId) { S().googleRootId = a.rootFolderId; }
+  const email = (a.user && a.user.emailAddress) || '';
+  if (email) S().googleEmail = email;
+  saveS();
+  return { email, used: Number(a.quotaBytesUsed || 0), total: Number(a.quotaBytesTotal || 0) };
+}
+ipcMain.handle('google-about', () => googleAbout());
 ipcMain.handle('google-list', async (_e, parentId, trashed) => {
-  const q = trashed ? 'trashed = true'
-    : `'${parentId || 'root'}' in parents and trashed = false`;
+  const parent = (!parentId || parentId === 'root') ? (S().googleRootId || 'root') : parentId;
+  const q = trashed ? 'trashed = true' : `'${parent}' in parents and trashed = false`;
   const out = []; let pageToken = '';
   do {
-    const u = '/drive/v3/files?' + new URLSearchParams({ q, fields: G_FIELDS, pageSize: '1000',
-      orderBy: 'folder,name', ...(pageToken ? { pageToken } : {}) });
+    const u = '/drive/v2internal/files?' + new URLSearchParams({ q, fields: G_FIELDS,
+      maxResults: '1000', supportsTeamDrives: 'true', includeItemsFromAllDrives: 'true',
+      ...(pageToken ? { pageToken } : {}) });
     const j = await gApi(u);
-    out.push(...(j.files || []).map(gEntry));
+    out.push(...(j.items || []).map(gEntry));
     pageToken = j.nextPageToken || '';
   } while (pageToken);
   return out;
 });
+const gParent = id => (!id || id === 'root') ? (S().googleRootId || 'root') : id;
 ipcMain.handle('google-mkdir', async (_e, parentId) => {
-  const j = await gApi('/drive/v3/files', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: t('newFolderName'), mimeType: 'application/vnd.google-apps.folder',
-      parents: [parentId || 'root'] }) });
+  const j = await gApi('/drive/v2internal/files', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: t('newFolderName'),
+      mimeType: 'application/vnd.google-apps.folder', parents: [{ id: gParent(parentId) }] }) });
   return j.id;
 });
-ipcMain.handle('google-rename', (_e, id, name) => gApi('/drive/v3/files/' + id,
-  { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) }));
+ipcMain.handle('google-rename', (_e, id, name) => gApi('/drive/v2internal/files/' + id,
+  { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: name }) }));
 ipcMain.handle('google-trash', async (_e, ids, trashed) => {
-  for (const id of ids) await gApi('/drive/v3/files/' + id, { method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: !!trashed }) });
+  for (const id of ids)
+    await gApi(`/drive/v2internal/files/${id}/${trashed ? 'trash' : 'untrash'}`, { method: 'POST' });
 });
 ipcMain.handle('google-delete', async (_e, ids) => {
-  for (const id of ids) await gApi('/drive/v3/files/' + id, { method: 'DELETE' });
+  for (const id of ids) await gApi('/drive/v2internal/files/' + id, { method: 'DELETE' });
 });
 ipcMain.handle('google-move', async (_e, ids, destId) => {
   for (const id of ids) {
-    const meta = await gApi(`/drive/v3/files/${id}?fields=parents`);
-    const remove = (meta.parents || []).join(',');
-    await gApi(`/drive/v3/files/${id}?addParents=${destId}${remove ? '&removeParents=' + remove : ''}`,
+    const meta = await gApi(`/drive/v2internal/files/${id}?fields=parents(id)`);
+    const remove = (meta.parents || []).map(p => p.id).join(',');
+    await gApi(`/drive/v2internal/files/${id}?addParents=${encodeURIComponent(gParent(destId))}` +
+      (remove ? '&removeParents=' + encodeURIComponent(remove) : ''),
       { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' });
   }
 });
 ipcMain.handle('google-copy', async (_e, ids, destId) => {
-  for (const id of ids) await gApi(`/drive/v3/files/${id}/copy`, { method: 'POST',
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parents: [destId] }) });
+  for (const id of ids) await gApi(`/drive/v2internal/files/${id}/copy`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ parents: [{ id: gParent(destId) }] }) });
 });
 ipcMain.handle('google-upload', async (_e, localPaths, parentId) => {
   for (const p of localPaths) {
@@ -295,28 +294,65 @@ ipcMain.handle('google-upload', async (_e, localPaths, parentId) => {
     if (st.isDirectory()) throw new Error(t('folderUploadLater'));
     const data = await fsp.readFile(p);
     const boundary = 'md' + crypto.randomBytes(12).toString('hex');
-    const meta = JSON.stringify({ name: path.basename(p), parents: [parentId || 'root'] });
+    const meta = JSON.stringify({ title: path.basename(p), parents: [{ id: gParent(parentId) }] });
     const body = Buffer.concat([
       Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: ${mimeOf(p)}\r\n\r\n`),
       data, Buffer.from(`\r\n--${boundary}--`)]);
-    await gApi('/upload/drive/v3/files?uploadType=multipart', { method: 'POST',
+    await gApi('/upload/drive/v2internal/files?uploadType=multipart', { method: 'POST',
       headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
   }
   return true;
 });
-async function gDownloadBytes(id, mime, name) {
-  const isGoogleDoc = (mime || '').startsWith('application/vnd.google-apps.');
-  const exportMime = mime === 'application/vnd.google-apps.spreadsheet' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    : mime === 'application/vnd.google-apps.presentation' ? 'application/pdf' : 'application/pdf';
-  const url = isGoogleDoc ? `/drive/v3/files/${id}/export?mimeType=${encodeURIComponent(exportMime)}`
-    : `/drive/v3/files/${id}?alt=media`;
-  const r = await gApi(url, { raw: true });
-  return Buffer.from(await r.arrayBuffer());
+async function gDownloadBytes(id, mime) {
+  const exportMap = {
+    'application/vnd.google-apps.document': ['document', 'pdf'],
+    'application/vnd.google-apps.spreadsheet': ['spreadsheets', 'xlsx'],
+    'application/vnd.google-apps.presentation': ['presentation', 'pdf'],
+    'application/vnd.google-apps.drawing': ['drawings', 'png'] };
+  const exp = exportMap[mime];
+  let url = exp ? `https://docs.google.com/${exp[0]}/d/${id}/export?format=${exp[1]}`
+    : `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`;
+  let r = await googleSession().fetch(url);
+  let buf = Buffer.from(await r.arrayBuffer());
+  // Large files land on a virus-scan confirmation page first.
+  if (!exp && (r.headers.get('content-type') || '').includes('text/html')) {
+    const confirm = buf.toString('utf8').match(/confirm=([0-9A-Za-z_-]+)/);
+    if (confirm) {
+      r = await googleSession().fetch(url + '&confirm=' + confirm[1]);
+      buf = Buffer.from(await r.arrayBuffer());
+    }
+  }
+  if (!r.ok || (r.headers.get('content-type') || '').includes('text/html'))
+    throw new Error(t('googleSessionExpired'));
+  return buf;
 }
 ipcMain.handle('google-download', async (_e, id, name, mime) =>
-  saveDownload(name, await gDownloadBytes(id, mime, name)));
+  saveDownload(name, await gDownloadBytes(id, mime)));
 ipcMain.handle('google-preview', async (_e, id, name, mime) =>
-  previewBytes(await gDownloadBytes(id, mime, name), name));
+  previewBytes(await gDownloadBytes(id, mime), name));
+let googleConnectWin = null;
+ipcMain.handle('google-connect', async () => {
+  if (googleConnectWin && !googleConnectWin.isDestroyed()) { googleConnectWin.focus(); return { pending: true }; }
+  googleConnectWin = new BrowserWindow({ width: 1100, height: 760, title: t('googleConnectTitle'),
+    parent: win, autoHideMenuBar: true,
+    webPreferences: { partition: 'persist:google', contextIsolation: true, nodeIntegration: false } });
+  googleConnectWin.loadURL('https://drive.google.com/drive/my-drive');
+  const deadline = Date.now() + 10 * 60 * 1000;
+  const timer = setInterval(async () => {
+    if (!googleConnectWin || googleConnectWin.isDestroyed() || Date.now() > deadline) { clearInterval(timer); return; }
+    try {
+      const about = await googleAbout();
+      if (about && (about.email || about.total)) {
+        S().googleConnected = true; saveS();
+        clearInterval(timer);
+        send('google-connected', { email: S().googleEmail || '' });
+        if (googleConnectWin && !googleConnectWin.isDestroyed()) googleConnectWin.close();
+      }
+    } catch {}
+  }, 3000);
+  googleConnectWin.on('closed', () => { clearInterval(timer); googleConnectWin = null; });
+  return { pending: true };
+});
 
 // ---------- Muse account (sign-in window + Drive space actions) ----------
 // The Muse Drive space exposes actions (getDrive, uploadFile, trashFile, ...)
@@ -374,6 +410,7 @@ ipcMain.handle('muse-connect', async () => {
     webPreferences: { partition: 'persist:muse', contextIsolation: true, nodeIntegration: false } });
   museConnectWin.loadURL('https://muse.ai/artifacts');
   const deadline = Date.now() + 10 * 60 * 1000;
+  const startedAt = Date.now(); let noSpaceSent = false;
   const timer = setInterval(async () => {
     if (!museConnectWin || museConnectWin.isDestroyed() || Date.now() > deadline) { clearInterval(timer); return; }
     try {
@@ -404,6 +441,17 @@ ipcMain.handle('muse-connect', async () => {
         } catch { S().museEndpoint = prev.e; S().museAssertion = prev.a; }
       }
     } catch {}
+    // Signed in but no Muse Drive space found: most first-time users simply
+    // do not have one yet. Tell the main window so it can show how to ask
+    // Muse to create the space, instead of leaving them stuck here.
+    if (!noSpaceSent && Date.now() - startedAt > 45000 &&
+        museConnectWin && !museConnectWin.isDestroyed()) {
+      const url = museConnectWin.webContents.getURL();
+      if (/^https:\/\/muse\.ai\//.test(url) && !/login|signin|sign-in|auth/i.test(url)) {
+        noSpaceSent = true;
+        send('muse-no-space', true);
+      }
+    }
   }, 2500);
   museConnectWin.on('closed', () => { clearInterval(timer); museConnectWin = null; });
   return { pending: true };
