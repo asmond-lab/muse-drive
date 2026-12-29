@@ -597,29 +597,55 @@ applyLang();
 
   let autoOpenAttempts=0;
 
+  // Hide Muse web's icon rail so only the Drive screen shows.
+  // First try hiding the rail element itself (any narrow full-height
+  // column at the far left full of icon buttons, whatever tag it uses).
+  // Then measure where the Drive sidebar actually starts: if a gap is
+  // left (rail still there, or layout kept its space), the host shifts
+  // the whole webview left by that gap so the rail is cropped out.
+  // The Drive sidebar is wide (~260px) and contains drive names, so it
+  // never matches the rail test.
   const HIDE_CHROME=`(() => {
-    const hide = () => {
-      document.querySelectorAll('nav, aside, [role="navigation"]').forEach(el => {
-        const r = el.getBoundingClientRect();
-        const st = getComputedStyle(el);
-        if (r.left <= 2 && r.width >= 36 && r.width <= 96 &&
-            r.height > innerHeight * 0.6 &&
-            (st.position === 'fixed' || st.position === 'absolute' || st.position === 'sticky')) {
-          el.style.setProperty('display', 'none', 'important');
-        }
-      });
-      document.querySelectorAll('main, [role="main"]').forEach(el => {
-        if (parseFloat(getComputedStyle(el).marginLeft) > 0)
-          el.style.setProperty('margin-left', '0', 'important');
-      });
-    };
-    hide();
-    if (!window.__mdHideChrome) {
-      window.__mdHideChrome = setInterval(hide, 1000);
-      setTimeout(() => clearInterval(window.__mdHideChrome), 30000);
-    }
+    const driveText = /Muse Drive \\(|Google Drive \\(|빠른 액세스|Quick access|クイック アクセス|快速访问/;
+    document.querySelectorAll('body *').forEach(el => {
+      const r = el.getBoundingClientRect();
+      if (r.left > 2 || r.width < 36 || r.width > 110) return;
+      if (r.height < innerHeight * 0.6) return;
+      const txt = (el.innerText || '');
+      if (driveText.test(txt)) return;
+      const icons = el.querySelectorAll('button, a, svg').length;
+      if (icons < 3) return;
+      el.style.setProperty('display', 'none', 'important');
+    });
+    // Where does the Drive sidebar start now?
+    let left = 0, best = 1e9;
+    document.querySelectorAll('body *').forEach(el => {
+      const txt = (el.innerText || '').trim();
+      if (!driveText.test(txt) || txt.length > 400) return;
+      const r = el.getBoundingClientRect();
+      if (r.width < 120 || r.width > 420 || r.height < innerHeight * 0.4) return;
+      if (r.left >= 0 && r.left < best) { best = r.left; left = Math.round(r.left); }
+    });
+    return left;
   })()`;
-  function hideChrome(){ try{ wv.executeJavaScript(HIDE_CHROME).catch(()=>{}); }catch(e){} }
+  function setRailOffset(px){
+    if (px > 0) {
+      wv.style.marginLeft = (-px) + 'px';
+      wv.style.width = 'calc(100% + ' + px + 'px)';
+    } else {
+      wv.style.marginLeft = '';
+      wv.style.width = '';
+    }
+  }
+  function hideChrome(){
+    if (!driveOpened) { setRailOffset(0); return; }
+    try {
+      wv.executeJavaScript(HIDE_CHROME)
+        .then(left => { if (typeof left === 'number') setRailOffset(left); })
+        .catch(()=>{});
+    } catch(e){}
+  }
+  setInterval(hideChrome, 3000);
   function maybeAutoOpen(url){
     let u; try{ u=new URL(url); }catch(e){ return; }
     if(u.hostname!=='muse.ai'||driveOpened||autoOpenRunning||autoOpenAttempts>=2)return;
