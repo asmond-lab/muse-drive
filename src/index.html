@@ -75,6 +75,7 @@ webview{flex:1;width:100%}
 <button id="appMenuBtn" title="Menu">⋯</button>
 <div id="appMenu">
   <button id="tabWeb" class="on">☁ Muse Drive</button>
+  <button id="goGoogle">☁ Google Drive</button>
   <button id="tabLocal" data-i18n="tabLocal"></button>
   <hr>
   <div class="row">
@@ -482,6 +483,44 @@ applyLang();
     wv.loadURL(savedDriveUrl()||ARTIFACTS_URL);
   }
   $('wHome').onclick=openDrive;
+
+  // Google Drive lives inside the Muse Drive screen (left sidebar), so
+  // this shortcut just opens that screen and clicks its Google Drive entry.
+  // Everything stays in the app; no jump to the Google Drive website.
+  const CLICK_GOOGLE=`(() => new Promise(resolve => {
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const visible = el => { const r=el.getBoundingClientRect(); const st=getComputedStyle(el);
+      return r.width>0 && r.height>0 && st.display!=='none' && st.visibility!=='hidden'; };
+    (async () => {
+      const deadline = Date.now() + 25000;
+      while (Date.now() < deadline) {
+        const els = Array.from(document.querySelectorAll('a, button, [role="button"], [role="link"], [role="menuitem"], [tabindex], div, span, li')).filter(visible);
+        let best=null, bestLen=1e9;
+        for (const el of els) {
+          const txt=(el.innerText||el.textContent||'').trim().replace(/\s+/g,' ');
+          if (!txt.startsWith('Google Drive') || txt.length>40) continue;
+          const r=el.getBoundingClientRect();
+          if (r.left>420) continue; // sidebar entry only
+          if (txt.length<bestLen){bestLen=txt.length;best=el;}
+        }
+        if (best){ (best.closest('a,button,[role="button"],[role="link"],[role="menuitem"]')||best).click(); resolve(true); return; }
+        await sleep(500);
+      }
+      resolve(false);
+    })();
+  }))()`;
+  let pendingGoogle=false;
+  function tryGoogle(){
+    if(!pendingGoogle)return;
+    wv.executeJavaScript(CLICK_GOOGLE).then(ok=>{ if(ok)pendingGoogle=false; }).catch(()=>{});
+  }
+  $('goGoogle').onclick=()=>{
+    showTab(true);
+    pendingGoogle=true;
+    if(!driveOpened) openDrive();
+    tryGoogle();
+    setTimeout(()=>{pendingGoogle=false;},30000);
+  };
   wv.setAttribute('src',savedDriveUrl()||ARTIFACTS_URL);
 
   // The /artifacts list only shows files, not spaces. Muse Drive lives in
@@ -621,7 +660,7 @@ applyLang();
   };
   wv.addEventListener('did-navigate',sync);
   wv.addEventListener('did-navigate-in-page',()=>{ sync(); hideChrome(); });
-  wv.addEventListener('dom-ready',()=>{ sync(); hideChrome(); });
+  wv.addEventListener('dom-ready',()=>{ sync(); hideChrome(); tryGoogle(); });
   wv.addEventListener('page-title-updated',e=>{ try{ rememberDriveUrl(wv.getURL(),e.title); }catch(err){} });
   // External links (target=_blank / window.open) open in the default browser,
   // except muse.ai itself which stays in the app.
