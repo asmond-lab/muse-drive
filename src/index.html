@@ -184,8 +184,8 @@ function renderSide(){
     :`<div class="side-item ${p===cwd?'on':''}" data-p="${esc(p)}">${icon({isDir:true},18)}${esc(n)}</div>`).join('');
   $('side').querySelectorAll('.side-item').forEach(el=>{
     el.onclick=()=>navigate(el.dataset.p);
-    el.ondragover=e=>{e.preventDefault()};
-    el.ondrop=async e=>{e.preventDefault();const ps=dragPaths(e);if(ps.length){await api.moveTo(ps,el.dataset.p);refresh()}};
+    el.ondragover=e=>{e.preventDefault();e.dataTransfer.dropEffect=(e.ctrlKey||e.metaKey)?'copy':'move'};
+    el.ondrop=async e=>{e.preventDefault();await dropInto(e,el.dataset.p)};
   });
 }
 function applySortFilter(){
@@ -250,17 +250,29 @@ function bindItem(el){
   el.addEventListener('dragstart',e=>{
     if(!selected.has(p))selectOnly(p);
     e.dataTransfer.setData('text/muse-paths',JSON.stringify([...selected]));
-    e.dataTransfer.effectAllowed='move';
+    e.dataTransfer.effectAllowed='copyMove';
   });
   const en=entryOf(p);
   if(en&&en.isDir){
-    el.addEventListener('dragover',e=>{e.preventDefault();el.style.outline='2px solid var(--accent)'});
+    el.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect=(e.ctrlKey||e.metaKey)?'copy':'move';el.style.outline='2px solid var(--accent)'});
     el.addEventListener('dragleave',()=>el.style.outline='');
     el.addEventListener('drop',async e=>{
       e.preventDefault();e.stopPropagation();el.style.outline='';
-      const ps=dragPaths(e);if(ps.length){await api.moveTo(ps,p);refresh()}
+      await dropInto(e,p);
     });
   }
+}
+function isSelfOrInside(src,dest){
+  const norm=x=>x.replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
+  const a=norm(src),b=norm(dest);
+  return b===a||b.startsWith(a+'/');
+}
+async function dropInto(e,destDir){
+  const ps=dragPaths(e).filter(x=>!isSelfOrInside(x,destDir));
+  if(!ps.length)return;
+  if(e.ctrlKey||e.metaKey)await api.paste(ps,destDir,'copy');
+  else await api.moveTo(ps,destDir);
+  refresh();
 }
 function dragPaths(e){
   const raw=e.dataTransfer.getData('text/muse-paths');
@@ -300,42 +312,76 @@ function bgMenu(){return[
   {label:t('selectAll'),key:'Ctrl+A',fn:()=>{selected=new Set(shown.map(e=>e.path));render()}}
 ]}
 $('view').addEventListener('contextmenu',e=>{e.preventDefault();showMenu(e.clientX,e.clientY,bgMenu())});
-$('view').addEventListener('dragover',e=>e.preventDefault());
+$('view').addEventListener('dragover',e=>{
+  e.preventDefault();
+  e.dataTransfer.dropEffect=(e.ctrlKey||e.metaKey||e.dataTransfer.files.length)?'copy':'move';
+});
 $('view').addEventListener('drop',async e=>{
   e.preventDefault();
   if(e.dataTransfer.files.length){
     const ps=dragPaths(e);
     if(ps.length){await api.paste(ps,cwd,'copy');refresh()}
+  }else if(e.ctrlKey||e.metaKey){
+    await dropInto(e,cwd); // Ctrl+drag onto empty space duplicates in this folder
   }
 });
-// 러버밴드 범위 선택
-let dragStart=null;
-$('view').addEventListener('pointerdown',e=>{
-  if(e.button!==0||e.target.closest('.item'))return;
-  const v=$('view'),r=v.getBoundingClientRect();
-  dragStart={x:e.clientX-v.scrollLeft,y:e.clientY-v.scrollTop,base:(e.ctrlKey||e.metaKey)?new Set(selected):new Set(),moved:false};
-  if(!e.ctrlKey&&!e.metaKey){selected.clear();render()}
-});
-document.addEventListener('pointermove',e=>{
+// 러버밴드 범위 선택 (가장자리 자동 스크롤 포함)
+let dragStart=null,rbTimer=null;
+function contentPoint(v,clientX,clientY){
+  const r=v.getBoundingClientRect();
+  return {x:clientX-r.left+v.scrollLeft,y:clientY-r.top+v.scrollTop};
+}
+function updateRubber(clientX,clientY){
   if(!dragStart)return;
   const v=$('view'),rb=$('rubber');if(!rb)return;
-  const x=e.clientX-v.scrollLeft,y=e.clientY-v.scrollTop;
-  const x1=Math.min(dragStart.x,x),x2=Math.max(dragStart.x,x);
-  const y1=Math.min(dragStart.y,y),y2=Math.max(dragStart.y,y);
+  dragStart.clientX=clientX;dragStart.clientY=clientY;
+  const cur=contentPoint(v,clientX,clientY);
+  const x1=Math.min(dragStart.x,cur.x),x2=Math.max(dragStart.x,cur.x);
+  const y1=Math.min(dragStart.y,cur.y),y2=Math.max(dragStart.y,cur.y);
   if(x2-x1>4||y2-y1>4)dragStart.moved=true;
-  const r=v.getBoundingClientRect();
   rb.style.display='block';
-  rb.style.left=(x1-r.left+v.scrollLeft)+'px';rb.style.top=(y1-r.top+v.scrollTop)+'px';
+  rb.style.left=x1+'px';rb.style.top=y1+'px';
   rb.style.width=(x2-x1)+'px';rb.style.height=(y2-y1)+'px';
   selected=new Set(dragStart.base);
+  const r=v.getBoundingClientRect();
   v.querySelectorAll('.item').forEach(el=>{
     const b=el.getBoundingClientRect();
-    if(b.right>x1&&b.left<x2&&b.bottom>y1&&b.top<y2)selected.add(el.dataset.p);
+    const left=b.left-r.left+v.scrollLeft,right=b.right-r.left+v.scrollLeft;
+    const top=b.top-r.top+v.scrollTop,bottom=b.bottom-r.top+v.scrollTop;
+    if(right>x1&&left<x2&&bottom>y1&&top<y2)selected.add(el.dataset.p);
   });
   v.querySelectorAll('.item').forEach(el=>el.classList.toggle('sel',selected.has(el.dataset.p)));
   updateStatus();updateCmd();
+}
+function rbAutoScroll(){
+  if(!dragStart)return;
+  const v=$('view'),r=v.getBoundingClientRect(),EDGE=40,MAX=22;
+  const dx=dragStart.clientX<r.left+EDGE?-Math.ceil((r.left+EDGE-dragStart.clientX)/EDGE*MAX)
+    :dragStart.clientX>r.right-EDGE?Math.ceil((dragStart.clientX-(r.right-EDGE))/EDGE*MAX):0;
+  const dy=dragStart.clientY<r.top+EDGE?-Math.ceil((r.top+EDGE-dragStart.clientY)/EDGE*MAX)
+    :dragStart.clientY>r.bottom-EDGE?Math.ceil((dragStart.clientY-(r.bottom-EDGE))/EDGE*MAX):0;
+  if(dx||dy){
+    const beforeX=v.scrollLeft,beforeY=v.scrollTop;
+    v.scrollLeft+=dx;v.scrollTop+=dy;
+    if(v.scrollLeft!==beforeX||v.scrollTop!==beforeY)
+      updateRubber(dragStart.clientX,dragStart.clientY);
+  }
+}
+$('view').addEventListener('pointerdown',e=>{
+  if(e.button!==0||e.pointerType==='touch'||e.target.closest('.item'))return;
+  const v=$('view'),pt=contentPoint(v,e.clientX,e.clientY);
+  dragStart={x:pt.x,y:pt.y,clientX:e.clientX,clientY:e.clientY,
+    base:(e.ctrlKey||e.metaKey)?new Set(selected):new Set(),moved:false};
+  if(!e.ctrlKey&&!e.metaKey){selected.clear();render()}
+  clearInterval(rbTimer);rbTimer=setInterval(rbAutoScroll,16);
 });
-document.addEventListener('pointerup',()=>{dragStart=null;const rb=$('rubber');if(rb)rb.style.display='none'});
+document.addEventListener('pointermove',e=>updateRubber(e.clientX,e.clientY));
+function endRubber(){
+  dragStart=null;clearInterval(rbTimer);rbTimer=null;
+  const rb=$('rubber');if(rb)rb.style.display='none';
+}
+document.addEventListener('pointerup',endRubber);
+document.addEventListener('pointercancel',endRubber);
 // 명령
 async function doNewFolder(){const p=await api.mkdir(cwd);await refresh();selectOnly(p);startRename()}
 async function doNewText(){const p=await api.newText(cwd);await refresh();selectOnly(p);startRename()}

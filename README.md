@@ -13,9 +13,9 @@ If you use Muse, your files live in Muse Drive. But opening a browser, signing i
 - **Open Muse Drive like a desktop app.** The drive fills the whole app window, just like a folder on your PC. Sign in once and you stay signed in, so the next time you open the app your files are just there.
 - **Manage Google Drive without leaving the app.** First connect Google Drive in Muse (in Muse's connector settings). After that, pick **Google Drive** in the drive's left sidebar — or use the **⋯ menu → Google Drive** shortcut in this app — and browse folders, preview files, rename, move, and delete in the same window. No jumping to the Google Drive website.
 - **Work with local files the familiar way.** **This PC** (⋯ menu, or `Ctrl+2`) is a small file explorer: sidebar with your usual folders and drives, address bar with back/forward/up, icon, list, and details views, sorting, and search within the current folder.
-- **Select files by dragging.** Draw a box around files to select several at once, just like in Windows Explorer. `Ctrl`+click and `Shift`+click work too.
+- **Select files by dragging.** Draw a box around files to select several at once, just like in Windows Explorer — hold at the edge and the view scrolls so you can keep selecting. `Ctrl`+click and `Shift`+click work too.
 - **Use the shortcuts you already know.** `Ctrl+A` select all, `Delete` send to the Recycle Bin, `Shift+D` delete permanently (it asks first), `F2` rename, `Enter` open, `Ctrl+X/C/V` cut, copy, and paste.
-- **Drag and drop.** Move files between folders by dragging, or drop files from Windows Explorer into the current folder to copy them there.
+- **Drag and drop.** Move files between folders by dragging, hold `Ctrl` while dragging to copy instead, or drop files from Windows Explorer into the current folder to copy them there.
 - **Read it in your language.** English, Korean, Japanese, and Simplified Chinese. The app follows your Windows language, and you can switch any time from the ⋯ menu at the top right.
 - **Stay up to date on its own.** The app checks for new versions and updates itself, so you always have the latest fixes without downloading installers by hand.
 
@@ -48,7 +48,8 @@ The app is not code-signed yet, so Windows may show a SmartScreen warning the fi
 
 | Keys | Action |
 | --- | --- |
-| Drag on empty space | Select several files with a box |
+| Drag on empty space | Select several files with a box (scrolls at the edges) |
+| `Ctrl`+drag | Copy instead of move |
 | `Ctrl`+click / `Shift`+click | Add to selection / select a range |
 | `Ctrl+A` | Select all |
 | `Enter` | Open |
