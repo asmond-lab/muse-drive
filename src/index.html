@@ -415,18 +415,14 @@ async function copyIds(ids,destEntry){
   for(const e of list)if(!e.isDir)
     await api.museAction('duplicateFile',{id:e.rawId,folderId:destEntry.rawId});
 }
-// Rubber-band selection
-let rubber=null;
-$('view').addEventListener('pointerdown',ev=>{
-  if(ev.button!==0||ev.target.closest('.entry'))return;
-  const v=$('view'),r=v.getBoundingClientRect();
-  rubber={x0:ev.clientX-r.left+v.scrollLeft,y0:ev.clientY-r.top+v.scrollTop,add:ev.ctrlKey||ev.metaKey,
-    base:new Set(selected)};
-});
-document.addEventListener('pointermove',ev=>{
+// Rubber-band selection with edge auto-scroll, like Explorer: holding the
+// pointer near an edge keeps scrolling and extends the selection, so one
+// drag can cover more than a screenful. Touch drags scroll instead.
+let rubber=null,rubberRaf=0;
+function updateRubber(){
   if(!rubber)return;
   const v=$('view'),r=v.getBoundingClientRect();
-  const x=ev.clientX-r.left+v.scrollLeft,y=ev.clientY-r.top+v.scrollTop;
+  const x=rubber.cx-r.left+v.scrollLeft,y=rubber.cy-r.top+v.scrollTop;
   const box=$('rubber');
   box.style.display='block';
   box.style.left=Math.min(rubber.x0,x)+'px';box.style.top=Math.min(rubber.y0,y)+'px';
@@ -439,8 +435,40 @@ document.addEventListener('pointermove',ev=>{
     if(ex1<x2&&ex1+er.width>x1&&ey1<y2&&ey1+er.height>y1)selected.add(el.dataset.id);
   });
   renderItems();renderCmd();renderStatus();
+}
+function rubberTick(){
+  rubberRaf=0;
+  if(!rubber)return;
+  const v=$('view'),r=v.getBoundingClientRect(),EDGE=40,MAX=22;
+  const speed=d=>Math.round(MAX*Math.min(1,Math.max(0,(EDGE-d)/EDGE))+2);
+  let dx=0,dy=0;
+  if(rubber.cy<r.top+EDGE)dy=-speed(rubber.cy-r.top);
+  else if(rubber.cy>r.bottom-EDGE)dy=speed(r.bottom-rubber.cy);
+  if(rubber.cx<r.left+EDGE)dx=-speed(rubber.cx-r.left);
+  else if(rubber.cx>r.right-EDGE)dx=speed(r.right-rubber.cx);
+  if(dx||dy){
+    const before=[v.scrollLeft,v.scrollTop];
+    v.scrollLeft+=dx;v.scrollTop+=dy;
+    if(v.scrollLeft!==before[0]||v.scrollTop!==before[1])updateRubber();
+  }
+  rubberRaf=requestAnimationFrame(rubberTick);
+}
+$('view').addEventListener('pointerdown',ev=>{
+  if(ev.button!==0||ev.pointerType==='touch'||ev.target.closest('.entry'))return;
+  const v=$('view'),r=v.getBoundingClientRect();
+  rubber={x0:ev.clientX-r.left+v.scrollLeft,y0:ev.clientY-r.top+v.scrollTop,cx:ev.clientX,cy:ev.clientY,
+    add:ev.ctrlKey||ev.metaKey,base:new Set(selected)};
+  if(!rubberRaf)rubberRaf=requestAnimationFrame(rubberTick);
 });
-document.addEventListener('pointerup',()=>{rubber=null;$('rubber').style.display='none'});
+document.addEventListener('pointermove',ev=>{
+  if(!rubber)return;
+  rubber.cx=ev.clientX;rubber.cy=ev.clientY;
+  updateRubber();
+});
+function endRubber(){rubber=null;$('rubber').style.display='none';
+  if(rubberRaf){cancelAnimationFrame(rubberRaf);rubberRaf=0}}
+document.addEventListener('pointerup',endRubber);
+document.addEventListener('pointercancel',endRubber);
 
 // ---------- Operations ----------
 async function guard(fn){try{await fn()}catch(e){toast(e.message||String(e))}}
