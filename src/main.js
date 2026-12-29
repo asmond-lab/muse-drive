@@ -15,6 +15,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: b.width || 1180, height: b.height || 760, x: b.x, y: b.y, minWidth: 760, minHeight: 480,
     title: 'Muse Drive',
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#202020' : '#f3f3f3',
     autoHideMenuBar: true,
     webPreferences: {
@@ -43,6 +44,7 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, 'index.html'));
 }
+if (process.platform === 'win32') app.setAppUserModelId('ai.muse.drive');
 app.whenReady().then(() => { lang = I18N.normalize(app.getLocale()); createWindow(); setupAutoUpdate(); });
 ipcMain.handle('set-lang', (_e, l) => { lang = I18N.normalize(l); });
 app.on('window-all-closed', () => app.quit());

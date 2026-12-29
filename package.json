@@ -8,7 +8,8 @@
     },
     "files": [
       "src/**/*",
-      "package.json"
+      "package.json",
+      "build/icon.png"
     ],
     "productName": "Muse Drive",
     "win": {
@@ -21,13 +22,14 @@
         }
       ],
       "artifactName": "MuseDrive-Setup-${version}.exe",
-      "signAndEditExecutable": false,
       "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
-      "artifactName": "MuseDrive-Setup-${version}.exe"
+      "artifactName": "MuseDrive-Setup-${version}.exe",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
     },
     "publish": [
       {
@@ -51,7 +53,7 @@
     "dist": "electron-builder --win nsis --x64",
     "publish": "electron-builder --win nsis --x64 --publish always"
   },
-  "version": "1.2.1",
+  "version": "1.2.2",
   "dependencies": {
     "electron-updater": "^6.3.9"
   },
