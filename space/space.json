@@ -1,0 +1,8 @@
+{
+  "description": "A personal cloud drive app inside Muse with 150GB storage, file upload, search and management, plus a Google Drive view with the same interface.",
+  "entry": "client/dist/index.html",
+  "name": "Muse Drive",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "muse-drive"
+}

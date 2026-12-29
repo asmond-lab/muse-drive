@@ -32,7 +32,14 @@ This app uses a **Muse Drive space in your own Muse account**. If you already ha
 2. A sign-in window opens. Sign in to Muse, then open **Muse Drive** once from the space list.
 3. The app finds your drive automatically, the window closes, and your files appear in the main screen.
 
-**First time, no Muse Drive space yet?** Ask your Muse to build one. Open Settings in this app, copy the ready-made prompt under "No Muse Drive space yet?", and paste it to your Muse. It describes the space and the actions this app needs (list, upload, download, rename, move, trash, delete). When your Muse has built it, press **Connect** here again.
+### Install the Muse Drive space
+
+The Muse Drive space itself is open source too — its full source is in the [`space/`](space/) folder of this repository, under the MIT license. If your Muse account does not have a Muse Drive space yet:
+
+1. Download this repository (Code → Download ZIP) or clone it.
+2. Give the `space/` folder to your Muse and ask it to create a space named **Muse Drive** (slug `muse-drive`) from that source, as-is.
+3. When the space is ready, open it once to check your drive loads.
+4. Then connect from this app as above. The app talks to that space with your signed-in Muse session.
 
 Only the sign-in step uses a web window; everything after that is the app's own screen. Your session is kept in the app, so you normally sign in just once. If Muse asks you to sign in again later, reconnect the same way. Google Drive and local files work fully even without a Muse Drive space.
 

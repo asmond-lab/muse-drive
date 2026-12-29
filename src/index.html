@@ -596,19 +596,6 @@ $('refreshBtn').onclick=refresh;
 $('search').addEventListener('input',e=>{query=e.target.value.trim().toLowerCase();renderItems();renderStatus()});
 
 
-const MUSE_SPACE_PROMPT = [
-'Build me a Muse Drive space (name: "Muse Drive", slug: muse-drive): a personal file drive inside Muse, like Google Drive, using my Muse storage.',
-'It must expose these actions so the Muse Drive Windows app can connect to it:',
-'- getDrive {} -> { files: [{id, name, size, mime, folderId, trashed, starred, url, updatedAt}], folders: [{id, name, parentId, trashed, updatedAt}], usageBytes, quotaBytes }',
-'- uploadFile {name, mime, folderId, dataBase64} (up to 100 MB per file)',
-'- createFolder {name, parentId}, renameFile {id, name}, renameFolder {id, name}',
-'- trashFile {id}, trashFolder {id}, restoreFile {id}, restoreFolder {id}',
-'- deleteFileForever {id}, deleteFolderForever {id}',
-'- moveFile {id, folderId}, moveFolder {id, parentId}, duplicateFile {id, folderId}',
-'folderId/parentId are null at the root. File url must let me download and preview the file.',
-'The space screen itself should also let me browse, upload, download, preview, rename, move and delete files and folders, with a trash bin and storage usage shown.'
-].join('\n');
-
 // ---------- Settings ----------
 async function openSettings(){
   const gs=await api.googleStatus();
@@ -619,8 +606,7 @@ async function openSettings(){
     '<button id="museConnectBtn">'+esc(t('connect'))+'</button>'+
     (museConnected?'<button class="ghost" id="museDiscBtn">'+esc(t('disconnect'))+'</button>':'')+
     '<h4>'+esc(t('museNoSpaceTitle'))+'</h4><p>'+esc(t('museNoSpaceBody'))+'</p>'+
-    '<textarea id="musePrompt" readonly rows="6" style="width:100%">'+esc(MUSE_SPACE_PROMPT)+'</textarea>'+
-    '<button class="ghost" id="copyPromptBtn">'+esc(t('copyPrompt'))+'</button>'+
+    '<button class="ghost" id="spaceGuideBtn">'+esc(t('spaceGuide'))+'</button>'+
     '<h3>☁️ '+esc(t('googleDrive'))+' — '+esc(googleConnected?t('connected')+(googleEmail?' ('+googleEmail+')':''):t('notConnected'))+'</h3>'+
     '<p>'+esc(t('googleSetup'))+'</p>'+
     '<button id="gConnectBtn">'+esc(t('connect'))+'</button>'+
@@ -632,10 +618,7 @@ async function openSettings(){
   $('settingsModal').style.display='flex';
   $('settingsClose').onclick=()=>$('settingsModal').style.display='none';
   $('museConnectBtn').onclick=()=>guard(async()=>{await api.museConnect()});
-  $('copyPromptBtn').onclick=async()=>{
-    try{await navigator.clipboard.writeText(MUSE_SPACE_PROMPT)}
-    catch(e){$('musePrompt').select();document.execCommand('copy')}
-    toast(t('promptCopied'));};
+  $('spaceGuideBtn').onclick=()=>api.openExternal('https://github.com/asmond-lab/muse-drive#install-the-muse-drive-space');
   const md=$('museDiscBtn');if(md)md.onclick=()=>guard(async()=>{
     await api.museDisconnect();museConnected=false;museData=null;openSettings();renderAll()});
   $('gConnectBtn').onclick=()=>guard(async()=>{await api.googleConnect()});
