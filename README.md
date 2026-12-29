@@ -15,7 +15,7 @@ This is not a browser window in disguise. The app draws its own Explorer-style s
 - **Manage local files too.** Quick access folders, your drives, and the usual Explorer behavior.
 - **Select by dragging.** Draw a box around files, or use `Ctrl`+click and `Shift`+click.
 - **Shortcuts you already know.** `Ctrl+A` select all, `Delete` trash, `Shift+D` permanent delete (asks first), `F2` rename, `Enter` open, `Ctrl+X/C/V` cut/copy/paste, `Alt+↑` up one folder.
-- **Drag and drop.** Move files between folders, or drop files from Windows Explorer to upload or copy them into the current folder.
+- **Drag and drop.** Move files between folders, hold `Ctrl` while dragging to copy instead, or drop files from Windows Explorer to upload or copy them into the current folder.
 - **Preview in the app.** Images, video, audio, PDF, and text open right here.
 - **Four languages.** English, Korean, Japanese, and Simplified Chinese, following your Windows language.
 - **Automatic updates.** New versions download in the background and apply when you restart.

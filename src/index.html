@@ -233,7 +233,7 @@ function renderItems(){
   $('head').innerHTML='<span style="flex:1;padding-left:30px">'+esc(t('colName'))+'</span><span class="c2" style="width:170px">'+esc(t('colDate'))+'</span><span style="width:110px">'+esc(t('colType'))+'</span><span style="width:90px;text-align:right">'+esc(t('colSize'))+'</span>';
   if(!shown.length){box.innerHTML='<div id="empty">📂<br>'+esc(t('empty'))+'</div>';return}
   box.innerHTML=shown.map(e=>{
-    const cls='entry'+(selected.has(e.id)?' sel':'')+(clip&&clip.mode==='cut'&&clip.source===source&&clip.ids.includes(e.id)?' cut':'');
+    const cls='entry'+(selected.has(e.id)?' sel':'')+(clip&&clip.mode==='cut'&&clip.source===source&&clip.items.some(x=>x.id===e.id)?' cut':'');
     if(viewMode==='details')
       return '<div class="'+cls+'" data-id="'+esc(e.id)+'" draggable="true"><span class="ic">'+icon(e)+'</span><span class="nm">'+esc(e.name)+(e.starred?' ⭐':'')+'</span><span class="c2">'+fmtDate(e.mtime)+'</span><span class="c3">'+esc(e.isDir?t('folderType'):t('fileType',{ext:(e.ext||'').toUpperCase()}))+'</span><span class="c4">'+(e.isDir?'':fmtSize(e.size))+'</span></div>';
     if(viewMode==='list')
@@ -282,7 +282,7 @@ function bindItem(el){
   });
   const e=entryById(id);
   if(e&&e.isDir&&!inTrash()){
-    el.addEventListener('dragover',ev=>{ev.preventDefault();el.style.outline='2px solid var(--accent)'});
+    el.addEventListener('dragover',ev=>{ev.preventDefault();ev.dataTransfer.dropEffect=(ev.ctrlKey||ev.metaKey)?'copy':'move';el.style.outline='2px solid var(--accent)'});
     el.addEventListener('dragleave',()=>el.style.outline='');
     el.addEventListener('drop',async ev=>{ev.preventDefault();ev.stopPropagation();el.style.outline='';await dropInto(ev,e)});
   }
@@ -335,7 +335,8 @@ async function dropInto(ev,destEntry){
     if(!raw)return;
     const drag=JSON.parse(raw);
     if(drag.source!==source||!destEntry)return;
-    await moveIds(drag.ids,destEntry);
+    if(ev.ctrlKey||ev.metaKey)await copyIds(drag.ids,destEntry);
+    else await moveIds(drag.ids,destEntry);
     refresh();
   }catch(err){toast(err.message||String(err))}
 }
@@ -347,6 +348,13 @@ async function moveIds(ids,destEntry){
     if(e.isDir)await api.museAction('moveFolder',{id:e.rawId,parentId:destEntry.rawId});
     else await api.museAction('moveFile',{id:e.rawId,folderId:destEntry.rawId});
   }
+}
+async function copyIds(ids,destEntry){
+  const list=entries.filter(e=>ids.includes(e.id));
+  if(source==='local')return api.paste(list.map(e=>e.path),destEntry.path,'copy');
+  if(source==='google')return api.googleCopy(list.filter(e=>!e.isDir).map(e=>e.id),destEntry.id);
+  for(const e of list)if(!e.isDir)
+    await api.museAction('duplicateFile',{id:e.rawId,folderId:destEntry.rawId});
 }
 // Rubber-band selection
 let rubber=null;
@@ -391,11 +399,11 @@ const doUpload=()=>guard(async()=>{
   else if(source==='muse')await api.museUpload(paths,cur().id);
   refresh();
 });
-function doCut(){if(selected.size){clip={source,ids:[...selected],mode:'cut'};renderItems()}}
-function doCopy(){if(selected.size){clip={source,ids:[...selected],mode:'copy'};renderItems()}}
+function doCut(){if(selected.size){clip={source,items:selEntries().map(e=>({...e})),mode:'cut'};renderItems();renderCmd()}}
+function doCopy(){if(selected.size){clip={source,items:selEntries().map(e=>({...e})),mode:'copy'};renderItems();renderCmd()}}
 const doPaste=()=>guard(async()=>{
   if(!clip||clip.source!==source)return;
-  const list=entries.filter(e=>clip.ids.includes(e.id));
+  const list=clip.items;
   if(source==='local')await api.paste(list.map(e=>e.path),cur().id,clip.mode);
   else if(source==='google'){
     if(clip.mode==='cut')await api.googleMove(list.map(e=>e.id),cur().id);
