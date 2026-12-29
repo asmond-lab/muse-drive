@@ -485,6 +485,10 @@ async function probeFrames(wc) {
         title: document.title || '',
         text: (document.body ? document.body.innerText : '').slice(0, 3000),
         hasPassword: !!document.querySelector('input[type="password"]'),
+        // Email / one-time-code fields mean the sign-in form is still up,
+        // even before a password field appears.
+        hasAuthInput: !!document.querySelector(
+          'input[type="password"], input[type="email"], input[autocomplete="one-time-code"]'),
         resources: performance.getEntriesByType('resource').map(e => e.name)
           .filter(n => /\\/actions(\\?|$)/.test(n)).slice(-5)
       }))()`);
@@ -508,7 +512,8 @@ ipcMain.handle('muse-connect', async () => {
     webPreferences: { partition: 'persist:muse', contextIsolation: true, nodeIntegration: false } });
   museConnectWin.loadURL('https://muse.ai/');
   const deadline = Date.now() + 10 * 60 * 1000;
-  let signedInAt = 0, installSent = false, finished = false, busy = false;
+  let signedInAt = 0, installSent = false, installAttempts = 0, lastInstallFailAt = 0;
+  let installFailed = false, finished = false, busy = false;
   let spaceOpenTicks = 0, lastClickAt = 0, lastState = '', lastDetail = '';
   const setState = (state, reason, detail) => {
     detail = detail || '';
@@ -543,10 +548,14 @@ ipcMain.handle('muse-connect', async () => {
         return byUrl || (SPACE_TEXT.test(p.title + ' ' + p.text) && SPACE_HINT.test(p.text));
       });
       const spaceOpen = spaceFrames.length > 0;
-      const onLogin = !mainUrl || /login|signin|sign-in|auth/i.test(mainUrl.pathname) || main.hasPassword;
+      const onLogin = !mainUrl || /login|signin|sign-in|auth/i.test(mainUrl.pathname) ||
+        main.hasPassword || main.hasAuthInput;
       const signedIn = spaceOpen || (!onLogin && mainUrl && mainUrl.hostname === 'muse.ai' &&
         (main.text || '').trim().length > 10);
-      if (!signedIn) { spaceOpenTicks = 0; setState('waiting-login', '', detail); return; }
+      // Reset the clock while signed out: a stale signedInAt would make the
+      // 60s "space missing" check fire immediately after a later sign-in,
+      // before the sidebar has had a fair chance to show Muse Drive.
+      if (!signedIn) { spaceOpenTicks = 0; signedInAt = 0; setState('waiting-login', '', detail); return; }
       if (!signedInAt) signedInAt = Date.now();
 
       if (spaceOpen) {
@@ -628,7 +637,9 @@ ipcMain.handle('muse-connect', async () => {
         return;
       }
       spaceOpenTicks = 0;
-      setState(installSent ? 'installing' : 'searching', '', detail);
+      // Once the install request has definitively failed, keep showing that
+      // instead of flipping back to "installing" on the next tick.
+      if (!installFailed) setState(installSent ? 'installing' : 'searching', '', detail);
 
       // Signed in, space not open: find Muse Drive in the sidebar and open it.
       if (Date.now() - lastClickAt > 5000) {
@@ -660,10 +671,14 @@ ipcMain.handle('muse-connect', async () => {
       }
 
       // Only after 60s of signed-in searching conclude the space is missing.
-      if (!installSent && Date.now() - signedInAt > 60000) {
-        installSent = true;
+      // A request that fails to send is retried (up to 3 tries, 30s apart)
+      // instead of leaving the app stuck on "installing" until the timeout;
+      // a request that did send is never resent.
+      if (!installSent && !installFailed && installAttempts < 3 &&
+          Date.now() - signedInAt > 60000 && Date.now() - lastInstallFailAt > 30000) {
+        installAttempts++;
         setState('installing', '', detail);
-        send('muse-no-space', true);
+        if (installAttempts === 1) send('muse-no-space', true);
         try {
           await museConnectWin.loadURL('https://muse.ai/');
           await new Promise(r => setTimeout(r, 4000));
@@ -684,8 +699,13 @@ ipcMain.handle('muse-connect', async () => {
             box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
             return true;
           })()`);
-          if (!sent) setState('failed', 'install-request', detail);
-        } catch { setState('failed', 'install-request', detail); }
+          if (!sent) throw new Error('install request not sent');
+          installSent = true;
+        } catch {
+          lastInstallFailAt = Date.now();
+          if (installAttempts >= 3) { installFailed = true; setState('failed', 'install-request', detail); }
+          else setState('searching', '', detail);
+        }
       }
     } catch {} finally { busy = false; }
   }, 1500);
