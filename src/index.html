@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Muse Drive</title>
+<style>
+:root{--bg:#f3f3f3;--panel:#fff;--side:#f9f9f9;--text:#1b1b1b;--muted:#5d5d5d;--border:#e2e2e2;--hover:#ececec;--sel:#cce8ff;--selb:#99d1ff;--accent:#0067c0;--cmd:#fbfbfb}
+@media(prefers-color-scheme:dark){:root{--bg:#202020;--panel:#2b2b2b;--side:#272727;--text:#f3f3f3;--muted:#a6a6a6;--border:#3a3a3a;--hover:#383838;--sel:#0b3d63;--selb:#14629e;--accent:#4cc2ff;--cmd:#2b2b2b}}
+*{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,"Segoe UI","Malgun Gothic","Hiragino Sans","Microsoft YaHei",sans-serif}
+body{background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column;overflow:hidden;font-size:13px;user-select:none}
+button{background:none;border:0;color:var(--text);cursor:pointer;font-size:13px;border-radius:7px;padding:5px 10px;transition:background .12s}
+button:hover:not(:disabled){background:var(--hover)}button:disabled{opacity:.35;cursor:default}
+#topbar{display:flex;gap:8px;align-items:center;padding:8px 12px 4px}
+#addr{flex:1;display:flex;align-items:center;gap:2px;background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:3px 8px;min-height:32px;overflow-x:auto;white-space:nowrap}
+.crumb{padding:3px 6px}.sep{color:var(--muted)}
+#search{width:230px;background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:7px 10px;color:var(--text);outline:none}
+#search:focus{border-color:var(--accent)}
+#cmdbar{display:flex;gap:2px;align-items:center;background:color-mix(in srgb,var(--cmd) 82%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--border);padding:5px 12px;flex-wrap:wrap}
+.divider{width:1px;height:20px;background:var(--border);margin:0 6px}
+#main{flex:1;display:flex;min-height:0}
+#side{width:215px;background:var(--side);border-right:1px solid var(--border);padding:10px 6px;overflow-y:auto;flex-shrink:0}
+.side-h{color:var(--muted);font-size:11px;padding:10px 10px 4px}
+.side-item{display:flex;gap:9px;align-items:center;padding:6px 10px;border-radius:7px;cursor:pointer}
+.side-item:hover{background:var(--hover)}.side-item.on{background:var(--sel)}
+#viewwrap{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--panel)}
+#colhead{display:none;grid-template-columns:1fr 150px 110px 90px;padding:6px 14px;color:var(--muted);border-bottom:1px solid var(--border)}
+#colhead span{cursor:pointer}#colhead span:hover{color:var(--text)}
+#view{flex:1;overflow:auto;position:relative;padding:10px}
+#view.grid{display:grid;grid-template-columns:repeat(auto-fill,96px);gap:6px;align-content:start}
+#view.list,#view.details{display:block}
+.item{border:1px solid transparent;border-radius:10px;cursor:default}
+.item:hover{background:var(--hover)}
+.item.sel{background:var(--sel);border-color:var(--selb)}
+.item.cut{opacity:.45}
+#view.grid .item{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px 8px;text-align:center}
+#view.grid .name{word-break:break-all;line-height:1.3;max-height:2.6em;overflow:hidden}
+#view.list .item{display:flex;align-items:center;gap:10px;padding:4px 10px}
+#view.details .item{display:grid;grid-template-columns:1fr 150px 110px 90px;align-items:center;padding:4px 4px}
+.meta{color:var(--muted)}#view.grid .meta,#view.list .meta{display:none}
+.namecell{display:flex;align-items:center;gap:10px;min-width:0}.namecell .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#status{padding:5px 14px;border-top:1px solid var(--border);color:var(--muted);background:var(--cmd);display:flex;gap:18px}
+#rubber{position:absolute;border:1px solid var(--accent);background:rgba(0,120,215,.18);display:none;pointer-events:none;z-index:5}
+#menu{position:fixed;background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(16px);border:1px solid var(--border);border-radius:11px;box-shadow:0 12px 36px rgba(0,0,0,.24);padding:5px;min-width:210px;display:none;z-index:50}
+#menu div{padding:7px 12px;border-radius:7px;cursor:pointer;display:flex;justify-content:space-between;gap:24px}
+#menu div:hover{background:var(--hover)}#menu .dis{opacity:.4;pointer-events:none}
+#menu hr{border:0;border-top:1px solid var(--border);margin:4px 2px}
+#menu .key{color:var(--muted)}
+.rename-input{width:100%;background:var(--panel);color:var(--text);border:1px solid var(--accent);border-radius:4px;padding:2px 5px;outline:none;font-size:13px;text-align:center}
+.empty{color:var(--muted);text-align:center;padding:60px 0;grid-column:1/-1}
+svg{flex-shrink:0}
+#tabbar{display:flex;gap:4px;align-items:center;padding:7px 12px 0}
+.tab{padding:7px 16px;border:1px solid var(--border);border-bottom:0;border-radius:10px 10px 0 0;background:var(--side);color:var(--muted)}
+.tab.on{background:var(--panel);color:var(--text);font-weight:600}
+#webPane{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--panel);border-top:1px solid var(--border)}
+#webbar{display:flex;gap:4px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--cmd) 82%,transparent);backdrop-filter:blur(14px)}
+#webUrl{flex:1;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;padding:0 8px}
+#notice{display:none;padding:9px 14px;background:var(--sel);border-bottom:1px solid var(--border)}
+#notice button{float:right}
+webview{flex:1;width:100%}
+#localPane{flex:1;display:none;flex-direction:column;min-height:0;border-top:1px solid var(--border)}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:color-mix(in srgb,var(--panel) 90%,transparent);backdrop-filter:blur(16px);border:1px solid var(--border);border-radius:11px;box-shadow:0 12px 36px rgba(0,0,0,.24);padding:10px 16px;display:none;z-index:60}
+#langSel{margin-left:auto;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:13px}
+</style>
+</head>
+<body>
+<div id="tabbar">
+  <button class="tab on" id="tabWeb">☁ Muse Drive</button>
+  <button class="tab" id="tabLocal" data-i18n="tabLocal"></button>
+  <select id="langSel" title="Language">
+    <option value="en">English</option><option value="ko">한국어</option>
+    <option value="ja">日本語</option><option value="zh-CN">中文（简体）</option>
+  </select>
+</div>
+<div id="webPane">
+  <div id="webbar">
+    <button id="wBack" data-i18n-title="back">←</button>
+    <button id="wFwd" data-i18n-title="forward">→</button>
+    <button id="wReload" data-i18n-title="reload">⟳</button>
+    <button id="wHome" data-i18n="home" data-i18n-title="home"></button>
+    <span id="webUrl">muse.ai</span>
+    <button id="wGuide" data-i18n="guide" data-i18n-title="guide"></button>
+  </div>
+  <div id="notice"><span id="noticeText"></span><button id="noticeClose" data-i18n="close"></button></div>
+  <webview id="museWeb" src="https://muse.ai" partition="persist:muse" allowpopups></webview>
+</div>
+<div id="localPane" style="display:none">
+<div id="topbar">
+  <button id="back" data-i18n-title="back">←</button>
+  <button id="fwd" data-i18n-title="forward">→</button>
+  <button id="up" data-i18n-title="up">↑</button>
+  <button id="refresh" data-i18n-title="refresh">⟳</button>
+  <div id="addr"></div>
+  <input id="search" data-i18n-ph="searchPh">
+</div>
+<div id="cmdbar">
+  <button id="newFolder" data-i18n="newFolder"></button>
+  <button id="newText" data-i18n="newText"></button>
+  <div class="divider"></div>
+  <button id="cut" data-i18n="cut"></button>
+  <button id="copy" data-i18n="copy"></button>
+  <button id="paste" data-i18n="paste"></button>
+  <button id="rename" data-i18n="rename"></button>
+  <button id="del" data-i18n="del"></button>
+  <div class="divider"></div>
+  <button id="sortBtn"></button>
+  <button id="viewBtn"></button>
+</div>
+<div id="main">
+  <div id="side"></div>
+  <div id="viewwrap">
+    <div id="colhead"><span data-sort="name" data-i18n="colName"></span><span data-sort="mtime" data-i18n="colDate"></span><span data-sort="ext" data-i18n="colType"></span><span data-sort="size" data-i18n="colSize"></span></div>
+    <div id="view" class="grid"><div id="rubber"></div></div>
+  </div>
+</div>
+<div id="status"><span id="stCount"></span><span id="stSel"></span></div>
+</div>
+<div id="menu"></div>
+<div id="toast"></div>
+<script src="i18n.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let lang=I18N.normalize(localStorage.getItem('museDriveLang')||navigator.language);
+const t=(k,v)=>I18N.t(lang,k,v);
+let cwd='', entries=[], shown=[], selected=new Set(), anchor=null;
+let history=[], hIdx=-1, clip=null, viewMode='grid', sortKey='name', sortAsc=true;
+const SORTS=[['name','sortName'],['mtime','sortDate'],['size','sortSize'],['ext','sortType']];
+const VIEWS=[['grid','viewGrid'],['list','viewList'],['details','viewDetails']];
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function fmtSize(n){if(n<1024)return n+' B';const u=['KB','MB','GB','TB'];let i=-1;do{n/=1024;i++}while(n>=1024&&i<3);return n.toFixed(1)+' '+u[i]}
+function fmtDate(ms){const d=new Date(ms);const loc=I18N.LOCALES[lang];return d.toLocaleDateString(loc)+' '+d.toLocaleTimeString(loc,{hour:'2-digit',minute:'2-digit'})}
+function icon(e,big){
+  const s=big?44:20;
+  if(e.isDir)return `<svg width="${s}" height="${s}" viewBox="0 0 48 48"><path d="M4 12a3 3 0 013-3h11l4 5h19a3 3 0 013 3v20a3 3 0 01-3 3H7a3 3 0 01-3-3z" fill="#f7c948"/><path d="M4 19h40v18a3 3 0 01-3 3H7a3 3 0 01-3-3z" fill="#ffd970"/></svg>`;
+  const colors={png:'#2e9e5b',jpg:'#2e9e5b',jpeg:'#2e9e5b',gif:'#2e9e5b',webp:'#2e9e5b',mp4:'#8e44ad',mkv:'#8e44ad',mp3:'#d35400',wav:'#d35400',pdf:'#c0392b',zip:'#b7950b','7z':'#b7950b',rar:'#b7950b',exe:'#0067c0',msi:'#0067c0',docx:'#2471a3',xlsx:'#1e8449',pptx:'#ca6f1e',txt:'#7f8c8d',md:'#7f8c8d'};
+  const c=colors[e.ext]||'#95a5a6';
+  return `<svg width="${s}" height="${s}" viewBox="0 0 48 48"><path d="M12 3h16l9 9v33H12z" fill="#fdfdfd" stroke="${c}" stroke-width="2.5"/><path d="M28 3v9h9" fill="none" stroke="${c}" stroke-width="2.5"/><rect x="15" y="30" width="18" height="9" rx="2" fill="${c}"/><text x="24" y="37" font-size="6.5" fill="#fff" text-anchor="middle" font-family="Segoe UI">${esc((e.ext||t('file')).slice(0,4).toUpperCase())}</text></svg>`;
+}
+async function navigate(dir,push=true){
+  try{entries=await api.list(dir)}catch(err){alert(t('folderFail',{msg:err.message}));return}
+  cwd=dir;selected.clear();anchor=null;$('search').value='';
+  if(push){history=history.slice(0,hIdx+1);history.push(dir);hIdx++}
+  renderAddr();renderSide();render();
+}
+function renderAddr(){
+  const parts=cwd.split(/[\\/]/).filter(Boolean);
+  const isWin=/^[A-Za-z]:/.test(cwd);
+  let html='',acc=isWin?'':'/';
+  parts.forEach((p,i)=>{
+    acc+=p+(isWin?'\\':'/');
+    const target=acc;
+    html+=(i?'<span class="sep">›</span>':'')+`<button class="crumb" data-p="${esc(target)}">${esc(p)}</button>`;
+  });
+  $('addr').innerHTML=html||esc(cwd);
+  $('addr').querySelectorAll('.crumb').forEach(b=>b.onclick=()=>navigate(b.dataset.p));
+  $('back').disabled=hIdx<=0;$('fwd').disabled=hIdx>=history.length-1;
+  $('up').disabled=parts.length<=1;
+}
+let sideItems=[];
+async function buildSide(){
+  const p=await api.paths(),drives=await api.drives();
+  sideItems=[
+    [t('quickAccess'),null],
+    [t('desktop'),p.desktop],[t('documents'),p.documents],[t('downloads'),p.downloads],
+    [t('pictures'),p.pictures],[t('music'),p.music],[t('videos'),p.videos],
+    [t('thisPC'),null],[t('homeFolder'),p.home],...drives.map(d=>[d.name,d.path])
+  ];
+  renderSide();
+}
+function renderSide(){
+  $('side').innerHTML=sideItems.map(([n,p])=>p===null
+    ?`<div class="side-h">${esc(n)}</div>`
+    :`<div class="side-item ${p===cwd?'on':''}" data-p="${esc(p)}">${icon({isDir:true},18)}${esc(n)}</div>`).join('');
+  $('side').querySelectorAll('.side-item').forEach(el=>{
+    el.onclick=()=>navigate(el.dataset.p);
+    el.ondragover=e=>{e.preventDefault()};
+    el.ondrop=async e=>{e.preventDefault();const ps=dragPaths(e);if(ps.length){await api.moveTo(ps,el.dataset.p);refresh()}};
+  });
+}
+function applySortFilter(){
+  const q=$('search').value.trim().toLowerCase();
+  shown=entries.filter(e=>!q||e.name.toLowerCase().includes(q));
+  shown.sort((a,b)=>{
+    if(a.isDir!==b.isDir)return a.isDir?-1:1;
+    let r=0;
+    if(sortKey==='name')r=a.name.localeCompare(b.name,I18N.LOCALES[lang],{numeric:true});
+    else if(sortKey==='mtime')r=a.mtime-b.mtime;
+    else if(sortKey==='size')r=a.size-b.size;
+    else r=(a.ext||'').localeCompare(b.ext||'')||a.name.localeCompare(b.name,I18N.LOCALES[lang]);
+    return sortAsc?r:-r;
+  });
+}
+function render(){
+  applySortFilter();
+  const v=$('view');v.className=viewMode;
+  $('colhead').style.display=viewMode==='details'?'grid':'none';
+  const big=viewMode==='grid';
+  v.innerHTML='<div id="rubber"></div>'+(shown.length?shown.map(e=>`
+    <div class="item ${selected.has(e.path)?'sel':''} ${clip&&clip.mode==='cut'&&clip.paths.includes(e.path)?'cut':''}" data-p="${esc(e.path)}" draggable="true" title="${esc(e.name)}">
+      ${viewMode==='grid'
+        ?`${icon(e,true)}<div class="name">${esc(e.name)}</div>`
+        :`<div class="namecell">${icon(e,false)}<span class="name">${esc(e.name)}</span></div>
+          <span class="meta">${fmtDate(e.mtime)}</span>
+          <span class="meta">${e.isDir?t('folderType'):(e.ext?t('fileType',{ext:e.ext.toUpperCase()}):t('file'))}</span>
+          <span class="meta">${e.isDir?'':fmtSize(e.size)}</span>`}
+    </div>`).join(''):`<div class="empty">${t('empty')}</div>`);
+  v.querySelectorAll('.item').forEach(el=>bindItem(el));
+  updateStatus();updateCmd();
+}
+function updateStatus(){
+  $('stCount').textContent=t('items',{n:shown.length});
+  const sel=shown.filter(e=>selected.has(e.path));
+  $('stSel').textContent=sel.length?t('selected',{n:sel.length})+(sel.some(e=>!e.isDir)?' · '+fmtSize(sel.reduce((a,e)=>a+e.size,0)):''):'';
+}
+function updateCmd(){
+  const has=selected.size>0;
+  $('cut').disabled=$('copy').disabled=$('del').disabled=!has;
+  $('rename').disabled=selected.size!==1;
+  $('paste').disabled=!clip;
+}
+function refresh(){return navigate(cwd,false)}
+function entryOf(p){return shown.find(e=>e.path===p)}
+function selectOnly(p){selected=new Set(p?[p]:[]);anchor=p;render()}
+function bindItem(el){
+  const p=el.dataset.p;
+  el.addEventListener('click',e=>{
+    if(e.ctrlKey||e.metaKey){selected.has(p)?selected.delete(p):selected.add(p);anchor=p;render()}
+    else if(e.shiftKey&&anchor){
+      const i=shown.findIndex(x=>x.path===anchor),j=shown.findIndex(x=>x.path===p);
+      selected=new Set(shown.slice(Math.min(i,j),Math.max(i,j)+1).map(x=>x.path));render();
+    }else selectOnly(p);
+  });
+  el.addEventListener('dblclick',()=>openEntry(entryOf(p)));
+  el.addEventListener('contextmenu',e=>{
+    e.preventDefault();e.stopPropagation();
+    if(!selected.has(p))selectOnly(p);
+    showMenu(e.clientX,e.clientY,itemMenu(entryOf(p)));
+  });
+  el.addEventListener('dragstart',e=>{
+    if(!selected.has(p))selectOnly(p);
+    e.dataTransfer.setData('text/muse-paths',JSON.stringify([...selected]));
+    e.dataTransfer.effectAllowed='move';
+  });
+  const en=entryOf(p);
+  if(en&&en.isDir){
+    el.addEventListener('dragover',e=>{e.preventDefault();el.style.outline='2px solid var(--accent)'});
+    el.addEventListener('dragleave',()=>el.style.outline='');
+    el.addEventListener('drop',async e=>{
+      e.preventDefault();e.stopPropagation();el.style.outline='';
+      const ps=dragPaths(e);if(ps.length){await api.moveTo(ps,p);refresh()}
+    });
+  }
+}
+function dragPaths(e){
+  const raw=e.dataTransfer.getData('text/muse-paths');
+  if(raw)return JSON.parse(raw);
+  return [...e.dataTransfer.files].map(f=>api.filePath(f)).filter(Boolean);
+}
+async function openEntry(e){
+  if(!e)return;
+  if(e.isDir)navigate(e.path);
+  else{const err=await api.open(e.path);if(err)alert(t('openFail',{msg:err}))}
+}
+function showMenu(x,y,items){
+  const m=$('menu');
+  m.innerHTML=items.map((it,i)=>it==='-'?'<hr>':
+    `<div class="${it.dis?'dis':''}" data-i="${i}"><span>${esc(it.label)}</span><span class="key">${esc(it.key||'')}</span></div>`).join('');
+  m.style.display='block';
+  m.style.left=Math.min(x,innerWidth-m.offsetWidth-8)+'px';
+  m.style.top=Math.min(y,innerHeight-m.offsetHeight-8)+'px';
+  m.querySelectorAll('div[data-i]').forEach(d=>d.onclick=()=>{m.style.display='none';items[+d.dataset.i].fn()});
+}
+document.addEventListener('click',()=>$('menu').style.display='none');
+function itemMenu(e){return[
+  {label:t('open'),key:'Enter',fn:()=>openEntry(e)},
+  {label:t('showInFolder'),fn:()=>api.showInFolder(e.path)},'-',
+  {label:t('cut'),key:'Ctrl+X',fn:doCut},
+  {label:t('copy'),key:'Ctrl+C',fn:doCopy},
+  {label:t('paste'),key:'Ctrl+V',dis:!clip,fn:doPaste},'-',
+  {label:t('rename'),key:'F2',dis:selected.size!==1,fn:startRename},
+  {label:t('trash'),key:'Delete',fn:doTrash},
+  {label:t('deleteForever'),key:'Shift+D',fn:doDeleteForever}
+]}
+function bgMenu(){return[
+  {label:t('newFolder'),key:'Ctrl+Shift+N',fn:doNewFolder},
+  {label:t('newText'),fn:doNewText},
+  {label:t('paste'),key:'Ctrl+V',dis:!clip,fn:doPaste},'-',
+  {label:t('refresh'),key:'F5',fn:refresh},
+  {label:t('selectAll'),key:'Ctrl+A',fn:()=>{selected=new Set(shown.map(e=>e.path));render()}}
+]}
+$('view').addEventListener('contextmenu',e=>{e.preventDefault();showMenu(e.clientX,e.clientY,bgMenu())});
+$('view').addEventListener('dragover',e=>e.preventDefault());
+$('view').addEventListener('drop',async e=>{
+  e.preventDefault();
+  if(e.dataTransfer.files.length){
+    const ps=dragPaths(e);
+    if(ps.length){await api.paste(ps,cwd,'copy');refresh()}
+  }
+});
+// 러버밴드 범위 선택
+let dragStart=null;
+$('view').addEventListener('pointerdown',e=>{
+  if(e.button!==0||e.target.closest('.item'))return;
+  const v=$('view'),r=v.getBoundingClientRect();
+  dragStart={x:e.clientX-v.scrollLeft,y:e.clientY-v.scrollTop,base:(e.ctrlKey||e.metaKey)?new Set(selected):new Set(),moved:false};
+  if(!e.ctrlKey&&!e.metaKey){selected.clear();render()}
+});
+document.addEventListener('pointermove',e=>{
+  if(!dragStart)return;
+  const v=$('view'),rb=$('rubber');if(!rb)return;
+  const x=e.clientX-v.scrollLeft,y=e.clientY-v.scrollTop;
+  const x1=Math.min(dragStart.x,x),x2=Math.max(dragStart.x,x);
+  const y1=Math.min(dragStart.y,y),y2=Math.max(dragStart.y,y);
+  if(x2-x1>4||y2-y1>4)dragStart.moved=true;
+  const r=v.getBoundingClientRect();
+  rb.style.display='block';
+  rb.style.left=(x1-r.left+v.scrollLeft)+'px';rb.style.top=(y1-r.top+v.scrollTop)+'px';
+  rb.style.width=(x2-x1)+'px';rb.style.height=(y2-y1)+'px';
+  selected=new Set(dragStart.base);
+  v.querySelectorAll('.item').forEach(el=>{
+    const b=el.getBoundingClientRect();
+    if(b.right>x1&&b.left<x2&&b.bottom>y1&&b.top<y2)selected.add(el.dataset.p);
+  });
+  v.querySelectorAll('.item').forEach(el=>el.classList.toggle('sel',selected.has(el.dataset.p)));
+  updateStatus();updateCmd();
+});
+document.addEventListener('pointerup',()=>{dragStart=null;const rb=$('rubber');if(rb)rb.style.display='none'});
+// 명령
+async function doNewFolder(){const p=await api.mkdir(cwd);await refresh();selectOnly(p);startRename()}
+async function doNewText(){const p=await api.newText(cwd);await refresh();selectOnly(p);startRename()}
+function doCut(){if(selected.size){clip={paths:[...selected],mode:'cut'};render()}}
+function doCopy(){if(selected.size){clip={paths:[...selected],mode:'copy'};render()}}
+async function doPaste(){if(!clip)return;await api.paste(clip.paths,cwd,clip.mode);if(clip.mode==='cut')clip=null;refresh()}
+async function doTrash(){if(selected.size){await api.trash([...selected]);refresh()}}
+async function doDeleteForever(){if(selected.size&&await api.deleteForever([...selected]))refresh()}
+function startRename(){
+  if(selected.size!==1)return;
+  const p=[...selected][0],el=document.querySelector(`.item[data-p="${CSS.escape(p)}"]`);
+  if(!el)return;
+  const nameEl=el.querySelector('.name'),old=nameEl.textContent;
+  const input=document.createElement('input');
+  input.className='rename-input';input.value=old;
+  nameEl.replaceWith(input);input.focus();
+  const dot=old.lastIndexOf('.');
+  input.setSelectionRange(0,dot>0?dot:old.length);
+  let done=false;
+  const finish=async ok=>{
+    if(done)return;done=true;
+    const v=input.value.trim();
+    if(ok&&v&&v!==old){
+      try{const np=await api.rename(p,v);await refresh();selectOnly(np);return}
+      catch(err){alert(err.message)}
+    }
+    refresh();
+  };
+  input.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')finish(true);if(e.key==='Escape')finish(false)};
+  input.onblur=()=>finish(true);
+  input.onclick=e=>e.stopPropagation();
+  input.ondblclick=e=>e.stopPropagation();
+}
+$('newFolder').onclick=doNewFolder;$('newText').onclick=doNewText;
+$('cut').onclick=doCut;$('copy').onclick=doCopy;$('paste').onclick=doPaste;
+$('rename').onclick=startRename;$('del').onclick=doTrash;
+$('refresh').onclick=refresh;
+$('back').onclick=()=>{if(hIdx>0){hIdx--;navigate(history[hIdx],false)}};
+$('fwd').onclick=()=>{if(hIdx<history.length-1){hIdx++;navigate(history[hIdx],false)}};
+$('up').onclick=()=>{const parts=cwd.replace(/[\\/]+$/,'').split(/[\\/]/);parts.pop();let up=parts.join('\\');if(/^[A-Za-z]:$/.test(up))up+='\\';if(up)navigate(up)};
+$('search').oninput=render;
+$('sortBtn').onclick=()=>{
+  const i=SORTS.findIndex(s=>s[0]===sortKey);
+  const next=SORTS[(i+1)%SORTS.length];sortKey=next[0];sortAsc=true;
+  updateSortViewBtns();render();
+};
+$('viewBtn').onclick=()=>{
+  const i=VIEWS.findIndex(v=>v[0]===viewMode);
+  const next=VIEWS[(i+1)%VIEWS.length];viewMode=next[0];
+  updateSortViewBtns();render();
+};
+document.querySelectorAll('#colhead span').forEach(s=>s.onclick=()=>{
+  if(sortKey===s.dataset.sort)sortAsc=!sortAsc;else{sortKey=s.dataset.sort;sortAsc=true}
+  updateSortViewBtns();render();
+});
+document.addEventListener('keydown',e=>{
+  if(document.getElementById('localPane').style.display==='none')return; // Muse Drive 탭에서는 로컬 단축키 비활성
+  const typing=/INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  if(e.key==='F5'){e.preventDefault();refresh();return}
+  if(typing)return;
+  const k=e.key.toLowerCase();
+  if(e.ctrlKey&&k==='a'){e.preventDefault();selected=new Set(shown.map(x=>x.path));render()}
+  else if(e.ctrlKey&&k==='x')doCut();
+  else if(e.ctrlKey&&k==='c')doCopy();
+  else if(e.ctrlKey&&k==='v')doPaste();
+  else if(e.ctrlKey&&e.shiftKey&&k==='n'){e.preventDefault();doNewFolder()}
+  else if(e.ctrlKey&&k==='f'){e.preventDefault();$('search').focus()}
+  else if(e.key==='Delete'&&e.shiftKey)doDeleteForever();
+  else if(e.shiftKey&&k==='d')doDeleteForever();
+  else if(e.key==='Delete')doTrash();
+  else if(e.key==='F2')startRename();
+  else if(e.key==='Enter'&&selected.size===1)openEntry(entryOf([...selected][0]));
+  else if(e.key==='Escape'){selected.clear();render()}
+});
+function updateSortViewBtns(){
+  $('sortBtn').textContent=t('sort')+': '+t(SORTS.find(x=>x[0]===sortKey)[1]);
+  $('viewBtn').textContent=t('view')+': '+t(VIEWS.find(x=>x[0]===viewMode)[1]);
+}
+function applyLang(){
+  document.documentElement.lang=lang;
+  document.querySelectorAll('[data-i18n]').forEach(el=>el.textContent=t(el.dataset.i18n));
+  document.querySelectorAll('[data-i18n-title]').forEach(el=>el.title=t(el.dataset.i18nTitle));
+  document.querySelectorAll('[data-i18n-ph]').forEach(el=>el.placeholder=t(el.dataset.i18nPh));
+  $('noticeText').innerHTML=t('notice');
+  $('langSel').value=lang;
+  updateSortViewBtns();
+  if(api.setLang)api.setLang(lang);
+}
+$('langSel').onchange=async()=>{
+  lang=$('langSel').value;
+  localStorage.setItem('museDriveLang',lang);
+  applyLang();
+  await buildSide();
+  render();
+};
+applyLang();
+(async()=>{
+  await buildSide();
+  const p=await api.paths();
+  navigate(p.home);
+})();
+</script>
+<script>
+(function(){
+  const $=id=>document.getElementById(id);
+  const wv=$('museWeb');
+  function showTab(web){
+    $('webPane').style.display=web?'flex':'none';
+    $('localPane').style.display=web?'none':'flex';
+    $('tabWeb').classList.toggle('on',web);
+    $('tabLocal').classList.toggle('on',!web);
+  }
+  $('tabWeb').onclick=()=>showTab(true);
+  $('tabLocal').onclick=()=>showTab(false);
+  $('wBack').onclick=()=>{ if(wv.canGoBack()) wv.goBack(); };
+  $('wFwd').onclick=()=>{ if(wv.canGoForward()) wv.goForward(); };
+  $('wReload').onclick=()=>wv.reload();
+  $('wHome').onclick=()=>wv.loadURL('https://muse.ai');
+  $('wGuide').onclick=()=>{ $('notice').style.display='block'; };
+  $('noticeClose').onclick=()=>{ $('notice').style.display='none'; localStorage.setItem('museDriveNoticeSeen','1'); };
+  if(!localStorage.getItem('museDriveNoticeSeen')) $('notice').style.display='block';
+  const sync=()=>{ try{ $('webUrl').textContent=wv.getURL(); $('wBack').disabled=!wv.canGoBack(); $('wFwd').disabled=!wv.canGoForward(); }catch(e){} };
+  wv.addEventListener('did-navigate',sync);
+  wv.addEventListener('did-navigate-in-page',sync);
+  wv.addEventListener('dom-ready',sync);
+  // External links (target=_blank / window.open) open in the default browser,
+  // except muse.ai itself which stays in the app.
+  wv.addEventListener('new-window',e=>{
+    e.preventDefault();
+    try{
+      const u=new URL(e.url);
+      if(u.hostname==='muse.ai'||u.hostname.endsWith('.muse.ai')) wv.loadURL(e.url);
+      else window.api.openExternal(e.url);
+    }catch(err){ window.api.openExternal(e.url); }
+  });
+  let toastTimer;
+  const showToast=(msg,ms)=>{ const t=$('toast'); t.textContent=msg; t.style.display='block';
+    clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.style.display='none',ms||5000); };
+  window.api.onDownloadDone(p=>showToast(t('downloadDone',{p})));
+  if(window.api.onUpdateStatus) window.api.onUpdateStatus(m=>showToast(m,8000));
+})();
+</script>
+</body>
+</html>
