@@ -53,7 +53,7 @@
     "dist": "electron-builder --win nsis --x64",
     "publish": "electron-builder --win nsis --x64 --publish always"
   },
-  "version": "2.0.4",
+  "version": "2.0.5",
   "dependencies": {
     "electron-updater": "^6.3.9"
   },

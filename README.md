@@ -16,6 +16,7 @@ This is not a browser window in disguise. The app draws its own Explorer-style s
 - **Select by dragging.** Draw a box around files, or use `Ctrl`+click and `Shift`+click.
 - **Shortcuts you already know.** `Ctrl+A` select all, `Delete` trash, `Shift+D` permanent delete (asks first), `F2` rename, `Enter` open, `Ctrl+X/C/V` cut/copy/paste, `Alt+↑` up one folder, arrow keys to move (hold `Shift` to extend the selection), type a name to jump to it, `Shift+F10` for the menu.
 - **Drag and drop.** Move files between folders, hold `Ctrl` while dragging to copy instead, or drop files from Windows Explorer to upload or copy them into the current folder.
+- **Clean Mac-style icons.** Folders and every file type get crisp drawn icons — no emoji — in the grid, list, sidebar, and details pane.
 - **Preview in the app.** Images, video, audio, PDF, and text open right here.
 - **Four languages.** English, Korean, Japanese, and Simplified Chinese, following your Windows language.
 - **Automatic updates.** New versions download in the background and apply when you restart.
