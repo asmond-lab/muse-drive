@@ -33,7 +33,8 @@
       {
         "provider": "github",
         "owner": "asmond-lab",
-        "repo": "muse-drive"
+        "repo": "muse-drive",
+        "releaseType": "release"
       }
     ]
   },
