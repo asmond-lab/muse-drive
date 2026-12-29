@@ -15,6 +15,7 @@
 #nav{display:flex;gap:4px;align-items:center;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--border)}
 #addr{flex:1;display:flex;gap:2px;align-items:center;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:4px 8px;min-height:30px;overflow:hidden;white-space:nowrap}
 #addr span{cursor:pointer;padding:2px 4px;border-radius:4px}#addr span:hover{background:var(--hover)}
+#addr{cursor:text}#addrInput{flex:1;border:0;outline:none;background:transparent;color:var(--text);font:inherit;min-width:0;padding:2px 0}
 #search{width:220px;padding:6px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font:inherit}
 #main{flex:1;display:flex;min-height:0}
 #side{width:215px;background:var(--panel);border-right:1px solid var(--border);padding:10px 6px;overflow:auto}
@@ -32,7 +33,10 @@
 #items.list .ic svg,#items.details .ic svg{width:22px;height:22px;vertical-align:middle}
 #items.details .c2{width:170px;color:var(--muted)}#items.details .c3{width:110px;color:var(--muted)}#items.details .c4{width:90px;text-align:right;color:var(--muted)}
 #items.details .nm{flex:1;word-break:break-all;margin-top:0}
-#head{display:none;padding:4px 10px;color:var(--muted);font-size:12.5px;border-bottom:1px solid var(--border);margin-bottom:4px}
+#head{display:none;padding:2px 10px;color:var(--muted);font-size:12.5px;border-bottom:1px solid var(--border);margin-bottom:4px}
+#head button{background:none;border:0;color:inherit;font:inherit;text-align:left;padding:3px 2px;border-radius:4px;cursor:pointer;white-space:nowrap}
+#head button:hover{background:var(--hover);color:var(--text)}
+#head button.on{color:var(--text);font-weight:600}
 #empty{text-align:center;color:var(--muted);margin-top:18vh;font-size:15px}
 #details{width:250px;background:var(--panel);border-left:1px solid var(--border);padding:14px;overflow:auto}
 #details .big{text-align:center;line-height:0}#details .big svg{width:88px;height:88px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.2))}#details h3{word-break:break-all}
@@ -81,10 +85,12 @@ const t=(k,v)=>I18N.t(lang,k,v);
 let source='local';
 let stack=[];
 let entries=[],shown=[],selected=new Set(),anchor=null,focusId=null,clip=null;
-let viewMode=localStorage.getItem('view')||'grid',sortKey='name',sortAsc=true,query='';
+let viewMode=localStorage.getItem('view')||'grid',sortKey=['name','date','size','type'].includes(localStorage.getItem('sortKey'))?localStorage.getItem('sortKey'):'name',sortAsc=localStorage.getItem('sortAsc')!=='0',query='';
+function setSort(k){if(sortKey===k)sortAsc=!sortAsc;else{sortKey=k;sortAsc=true}localStorage.setItem('sortKey',sortKey);localStorage.setItem('sortAsc',sortAsc?'1':'0');renderAll()}
 let history=[],histIdx=-1;
 let museData=null,googleAbout=null,localPaths=null,localDrives=[];
 let museConnected=false,googleConnected=false,googleEmail='';
+let museConnState='',museConnReason='',museUsage=null;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(m){const el=$('toast');el.textContent=m;el.style.display='block';clearTimeout(el._t);el._t=setTimeout(()=>el.style.display='none',4500)}
 function fmtSize(n){if(!n)return'0 B';const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+' '+u[i]}
@@ -219,8 +225,9 @@ function renderAll(){renderSide();renderAddr();renderCmd();renderItems();renderD
 function renderSide(){
   const s=$('side');let h='';
   h+='<h4>'+esc(t('museDrive'))+'</h4>';
-  h+='<div class="item'+(source==='muse'&&!inTrash()?' on':'')+'" data-go="muse">'+sideIcon('cloud')+'<span>'+esc(t('museDrive'))+(museConnected?'':' · '+esc(t('notConnected')))+'</span></div>';
+  h+='<div class="item'+(source==='muse'&&!inTrash()?' on':'')+'" data-go="muse">'+sideIcon('cloud')+'<span>'+esc(t('museDrive'))+(museConnected?' ✓ '+esc(t('connected')):' · '+esc(t('notConnected')))+'</span></div>';
   if(museData)h+='<div class="quota">'+esc(t('storageUsed',{used:fmtSize(museData.usageBytes),total:fmtSize(museData.quotaBytes)}))+'</div>';
+  else if(museConnected&&museUsage&&museUsage.quotaBytes)h+='<div class="quota">'+esc(t('storageUsed',{used:fmtSize(museUsage.usageBytes),total:fmtSize(museUsage.quotaBytes)}))+'</div>';
   if(source==='muse')h+='<div class="item'+(inTrash()?' on':'')+'" data-trash="muse">'+sideIcon('trash')+'<span>'+esc(t('trashBin'))+'</span></div>';
   h+='<h4>'+esc(t('googleDrive'))+'</h4>';
   h+='<div class="item'+(source==='google'&&!inTrash()?' on':'')+'" data-go="google">'+sideIcon('cloud')+'<span>'+esc(t('googleDrive'))+(googleConnected?'':' · '+esc(t('notConnected')))+'</span></div>';
@@ -252,6 +259,80 @@ function renderAddr(){
   $('backBtn').disabled=histIdx<=0;$('fwdBtn').disabled=histIdx>=history.length-1;
   $('upBtn').disabled=stack.length<=1;
   $('search').placeholder=t('searchPh');
+  $('addr').title=source==='local'&&cur()?cur().id:'';
+  $('addr').onclick=ev=>{if(ev.target.id!=='addrInput'&&!ev.target.dataset.i)editAddress()};
+}
+// Explorer-style address bar: Ctrl+L / Alt+D (or clicking the empty part of
+// the bar) turns the breadcrumbs into a path field. Enter jumps to a typed
+// folder, or to a typed file's folder with the file selected; Esc cancels.
+function normalizePath(p){
+  let prefix='',rest=p;
+  const sep=/^[A-Za-z]:/.test(p)||p.startsWith('\\\\')?'\\':'/';
+  if(p.startsWith('\\\\')){
+    const parts=p.slice(2).split(/[\\/]+/).filter(Boolean);
+    prefix='\\\\'+parts.slice(0,2).join('\\');rest=parts.slice(2).join('\\');
+  }else if(/^[A-Za-z]:/.test(p)){prefix=p.slice(0,2);rest=p.slice(2)}
+  const segs=[];
+  for(const seg of rest.split(/[\\/]+/)){
+    if(!seg||seg==='.')continue;
+    if(seg==='..')segs.pop();else segs.push(seg);
+  }
+  if(prefix)return prefix+(segs.length?sep+segs.join(sep):(prefix.length===2?sep:''));
+  return '/'+segs.join('/');
+}
+function pathStack(p){
+  const sep=p.includes('\\')?'\\':'/';
+  let root,rest;
+  if(p.startsWith('\\\\')){
+    const parts=p.slice(2).split('\\').filter(Boolean);
+    root='\\\\'+parts.slice(0,2).join('\\');rest=parts.slice(2);
+  }else if(/^[A-Za-z]:/.test(p)){root=p.slice(0,2)+'\\';rest=p.slice(3).split('\\').filter(Boolean)}
+  else{root='/';rest=p.split('/').filter(Boolean)}
+  const out=[{id:root,name:root}];let curp=root;
+  for(const seg of rest){curp=(curp.endsWith(sep)?curp:curp+sep)+seg;out.push({id:curp,name:seg})}
+  return out;
+}
+function resolveTyped(raw){
+  let p=raw.trim().replace(/^"+|"+$/g,'').trim();
+  if(!p)return '';
+  const home=localPaths?localPaths.home:'';
+  p=p.replace(/^%(USERPROFILE|HOME)%/i,home);
+  if(p==='~')p=home;
+  else if(/^~[\\/]/.test(p))p=home+p.slice(1);
+  const absolute=/^[A-Za-z]:([\\/]|$)/.test(p)||p.startsWith('\\\\')||p.startsWith('/');
+  if(!absolute&&cur()){
+    const base=cur().id,sep=base.includes('\\')?'\\':'/';
+    p=base.replace(/[\\/]+$/,'')+sep+p;
+  }
+  return normalizePath(p);
+}
+function editAddress(){
+  if(source!=='local'){toast(t('addrLocalOnly'));return}
+  const existing=$('addrInput');
+  if(existing){existing.focus();existing.select();return}
+  $('addr').innerHTML='<input id="addrInput" type="text" spellcheck="false" placeholder="'+esc(t('addrPh'))+'" value="'+esc(cur()?cur().id:'')+'">';
+  const input=$('addrInput');input.focus();input.select();
+  let done=false;
+  input.addEventListener('click',ev=>ev.stopPropagation());
+  input.addEventListener('blur',()=>{if(!done)renderAddr()});
+  input.addEventListener('keydown',async ev=>{
+    ev.stopPropagation();
+    if(ev.key==='Escape'){done=true;renderAddr();$('view').focus();return}
+    if(ev.key!=='Enter')return;
+    const p=resolveTyped(input.value);
+    if(!p)return;
+    const st=await api.statPath(p).catch(()=>({exists:false}));
+    if(!st.exists){toast(t('addrNotFound',{p}));input.focus();input.select();return}
+    done=true;
+    if(st.isDir){await go('local',pathStack(p))}
+    else{
+      const cut=Math.max(p.lastIndexOf('\\'),p.lastIndexOf('/'));
+      const parent=cut<=0?'/':(/^[A-Za-z]:$/.test(p.slice(0,cut))?p.slice(0,cut)+'\\':p.slice(0,cut));
+      await go('local',pathStack(parent));
+      if(shown.some(e=>e.id===p))selectOnly(p);
+    }
+    $('view').focus();
+  });
 }
 function cmdBtn(label,fn,dis){return '<button data-cmd="'+label+'" '+(dis?'disabled':'')+'>'+esc(t(label))+'</button>'}
 function renderCmd(){
@@ -267,7 +348,7 @@ function renderCmd(){
     '<button data-cmd="settings">'+sideIcon('gear')+' '+esc(t('settings'))+'</button>';
   const acts={newFolder:doNewFolder,upload:doUpload,cut:doCut,copy:doCopy,paste:doPaste,rename:startRename,
     del:()=>doDelete(false),restore:doRestore,download:doDownload,settings:openSettings,
-    sort:e=>showMenu(e.clientX,e.clientY,['name','date','size','type'].map(k=>({label:t('sort'+k[0].toUpperCase()+k.slice(1)),fn:()=>{if(sortKey===k)sortAsc=!sortAsc;else{sortKey=k;sortAsc=true}renderAll()}}))),
+    sort:e=>showMenu(e.clientX,e.clientY,['name','date','size','type'].map(k=>({label:(sortKey===k?(sortAsc?'↑ ':'↓ '):'')+t('sort'+k[0].toUpperCase()+k.slice(1)),fn:()=>setSort(k)}))),
     view:e=>showMenu(e.clientX,e.clientY,['grid','list','details'].map(k=>({label:t('view'+k[0].toUpperCase()+k.slice(1)),fn:()=>{viewMode=k;localStorage.setItem('view',k);renderAll()}})))};
   $('cmd').querySelectorAll('button').forEach(b=>b.onclick=e=>acts[b.dataset.cmd]&&acts[b.dataset.cmd](e));
 }
@@ -275,7 +356,9 @@ function renderItems(){
   applySortFilter();
   const box=$('items');box.className=viewMode;
   $('head').style.display=viewMode==='details'?'flex':'none';
-  $('head').innerHTML='<span style="flex:1;padding-left:30px">'+esc(t('colName'))+'</span><span class="c2" style="width:170px">'+esc(t('colDate'))+'</span><span style="width:110px">'+esc(t('colType'))+'</span><span style="width:90px;text-align:right">'+esc(t('colSize'))+'</span>';
+  const col=(k,label,style)=>'<button data-sort="'+k+'" class="'+(sortKey===k?'on':'')+'" style="'+style+'" aria-sort="'+(sortKey===k?(sortAsc?'ascending':'descending'):'none')+'">'+esc(label)+(sortKey===k?(sortAsc?' ↑':' ↓'):'')+'</button>';
+  $('head').innerHTML=col('name',t('colName'),'flex:1;padding-left:30px')+col('date',t('colDate'),'width:170px')+col('type',t('colType'),'width:110px')+col('size',t('colSize'),'width:90px;text-align:right');
+  $('head').querySelectorAll('button').forEach(b=>b.onclick=ev=>{ev.stopPropagation();setSort(b.dataset.sort);$('view').focus()});
   if(!shown.length){box.innerHTML='<div id="empty">'+folderSvg()+'<br>'+esc(t('empty'))+'</div>';return}
   box.innerHTML=shown.map(e=>{
     const cls='entry'+(selected.has(e.id)?' sel':'')+(e.id===focusId?' focus':'')+(clip&&clip.mode==='cut'&&clip.source===source&&clip.items.some(x=>x.id===e.id)?' cut':'');
@@ -354,11 +437,29 @@ $('menu').addEventListener('keydown',ev=>{
   else if(ev.key==='End'){ev.preventDefault();btns[btns.length-1].focus()}
 });
 document.addEventListener('click',()=>closeMenu(false));
+// Explorer-style Copy as path (Ctrl+Shift+C): local items copy the quoted
+// full path; Muse/Google items copy their in-app breadcrumb path, so it
+// still works without leaving the app. Several items copy one per line.
+function pathTextOf(e){
+  if(source==='local')return '"'+e.path+'"';
+  return stack.map(c=>c.name).concat(e.name).join(' / ');
+}
+const doCopyPath=()=>guard(async()=>{
+  const list=selEntries();if(!list.length)return;
+  await api.copyText(list.map(pathTextOf).join('\n'));
+  toast(t('pathCopied',{n:list.length}));
+});
+const doCopyFolderPath=()=>guard(async()=>{
+  const text=source==='local'?'"'+cur().id+'"':stack.map(c=>c.name).join(' / ');
+  await api.copyText(text);
+  toast(t('pathCopied',{n:1}));
+});
 function itemMenu(e){
   const items=[{label:t('open'),fn:()=>openEntry(e)}];
   if(!e.isDir)items.push({label:t('preview'),fn:()=>preview(e)});
   if(source!=='local'&&!e.isDir)items.push({label:t('download'),fn:doDownload});
   if(source==='local')items.push({label:t('showInFolder'),fn:()=>api.showInFolder(e.path)});
+  items.push({label:t('copyPath'),fn:doCopyPath});
   if(!inTrash()){
     items.push({label:t('cut'),fn:doCut},{label:t('copy'),fn:doCopy},
       {label:t('rename'),fn:startRename,disabled:selected.size!==1});
@@ -375,6 +476,7 @@ $('view').addEventListener('contextmenu',ev=>{
     ...(source==='local'?[{label:t('newText'),fn:doNewText}]:[{label:t('upload'),fn:doUpload,disabled:inTrash()}]),
     {label:t('paste'),fn:doPaste,disabled:!clip||inTrash()},
     {label:t('selectAll'),fn:()=>{selected=new Set(shown.map(e=>e.id));renderItems();renderCmd();renderStatus()}},
+    {label:t('copyPath'),fn:doCopyFolderPath},
     {label:t('refresh'),fn:refresh}]);
 });
 $('view').addEventListener('click',ev=>{if(!ev.target.closest('.entry'))selectOnly(null)});
@@ -631,9 +733,11 @@ document.addEventListener('keydown',ev=>{
   }
   const k=ev.key;
   if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='a'){ev.preventDefault();selected=new Set(shown.map(e=>e.id));renderItems();renderCmd();renderStatus()}
+  else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&k.toLowerCase()==='c'){ev.preventDefault();doCopyPath()}
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='c')doCopy();
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='x')doCut();
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='v')doPaste();
+  else if(((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='l')||(ev.altKey&&!ev.shiftKey&&k.toLowerCase()==='d')){ev.preventDefault();editAddress()}
   else if(ev.shiftKey&&(k==='D'||k==='d')){ev.preventDefault();doDelete(true)}
   else if(k==='Delete')doDelete(ev.shiftKey);
   else if(k==='F2')startRename();
@@ -674,11 +778,13 @@ async function openSettings(){
   const gs=await api.googleStatus();
   $('settingsBox').innerHTML=
     '<h2>'+esc(t('settings'))+'</h2>'+
-    '<h3>'+esc(t('museDrive'))+' — '+esc(museConnected?t('connected'):t('notConnected'))+'</h3>'+
+    '<h3>'+esc(t('museDrive'))+' — '+esc(museConnected?'✓ '+t('connected'):t('notConnected'))+'</h3>'+
+    (museConnected&&museUsage&&museUsage.quotaBytes?'<p>'+esc(t('storageUsed',{used:fmtSize(museUsage.usageBytes),total:fmtSize(museUsage.quotaBytes)}))+'</p>':'')+
     '<p>'+esc(t('museSetup'))+'</p><p>'+esc(t('museConnectHint'))+'</p>'+
+    (museConnState&&museConnState!=='connected'?'<p><b>'+esc(museConnText())+'</b></p>':'')+
     '<button id="museConnectBtn">'+esc(t('connect'))+'</button>'+
     (museConnected?'<button class="ghost" id="museDiscBtn">'+esc(t('disconnect'))+'</button>':'')+
-    '<h4>'+esc(t('museNoSpaceTitle'))+'</h4><p>'+esc(t('museNoSpaceBody'))+'</p>'+
+    (museConnState==='installing'?'<h4>'+esc(t('museNoSpaceTitle'))+'</h4><p>'+esc(t('museNoSpaceBody'))+'</p>':'')+
     '<button class="ghost" id="spaceGuideBtn">'+esc(t('spaceGuide'))+'</button>'+
     '<h3>'+esc(t('googleDrive'))+' — '+esc(googleConnected?t('connected')+(googleEmail?' ('+googleEmail+')':''):t('notConnected'))+'</h3>'+
     '<p>'+esc(t('googleSetup'))+'</p>'+
@@ -714,9 +820,24 @@ api.onGoogleConnected(async(d)=>{
   toast(t('googleDrive')+': '+t('connected'));
   openRoot('google');
 });
-api.onMuseNoSpace(()=>{openSettings();toast(t('museNoSpaceTitle'))});
-api.onMuseConnected(async()=>{
-  museConnected=true;
+function museConnText(){
+  if(museConnState==='waiting-login')return t('museWaitingLogin');
+  if(museConnState==='searching')return t('museSearching');
+  if(museConnState==='opening')return t('museOpening');
+  if(museConnState==='installing')return t('museNoSpaceTitle');
+  if(museConnState==='failed')return t('museConnectFailed')+' '+t(museConnReason==='window-closed'?'museFailWindowClosed':museConnReason==='install-request'?'museFailInstall':'museFailTimeout');
+  return '';
+}
+api.onMuseConnectStatus(d=>{
+  museConnState=(d&&d.state)||'';museConnReason=(d&&d.reason)||'';
+  if(museConnState==='failed')toast(museConnText());
+  if($('settingsModal').style.display==='flex')openSettings();
+  renderSide();
+});
+api.onMuseNoSpace(()=>{museConnState='installing';openSettings();toast(t('museNoSpaceTitle'))});
+api.onMuseConnected(async(d)=>{
+  museConnected=true;museConnState='connected';museConnReason='';
+  if(d&&d.quotaBytes)museUsage={usageBytes:d.usageBytes,quotaBytes:d.quotaBytes};
   $('settingsModal').style.display='none';
   toast(t('museDrive')+': '+t('connected'));
   openRoot('muse');
@@ -725,7 +846,7 @@ api.onMuseConnected(async()=>{
   api.setLang(lang);
   localPaths=await api.paths();
   localDrives=await api.drives();
-  const ms=await api.museStatus();museConnected=ms.connected;
+  const ms=await api.museStatus();museConnected=ms.connected;if(ms.quotaBytes)museUsage={usageBytes:ms.usageBytes,quotaBytes:ms.quotaBytes};
   const gs=await api.googleStatus();googleConnected=gs.connected;googleEmail=gs.email||'';
   if(googleConnected)googleAbout=await api.googleAbout().catch(()=>null);
   if(museConnected){
