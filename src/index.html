@@ -77,11 +77,11 @@ webview{flex:1;width:100%}
     <button id="wFwd" data-i18n-title="forward">→</button>
     <button id="wReload" data-i18n-title="reload">⟳</button>
     <button id="wHome" data-i18n="home" data-i18n-title="home"></button>
-    <span id="webUrl">muse.ai</span>
+    <span id="webUrl">muse.ai/artifacts</span>
     <button id="wGuide" data-i18n="guide" data-i18n-title="guide"></button>
   </div>
   <div id="notice"><span id="noticeText"></span><button id="noticeClose" data-i18n="close"></button></div>
-  <webview id="museWeb" src="https://muse.ai" partition="persist:muse" allowpopups></webview>
+  <webview id="museWeb" src="about:blank" partition="persist:muse" allowpopups></webview>
 </div>
 <div id="localPane" style="display:none">
 <div id="topbar">
@@ -441,14 +441,101 @@ applyLang();
   $('wBack').onclick=()=>{ if(wv.canGoBack()) wv.goBack(); };
   $('wFwd').onclick=()=>{ if(wv.canGoForward()) wv.goForward(); };
   $('wReload').onclick=()=>wv.reload();
-  $('wHome').onclick=()=>wv.loadURL('https://muse.ai');
   $('wGuide').onclick=()=>{ $('notice').style.display='block'; };
   $('noticeClose').onclick=()=>{ $('notice').style.display='none'; localStorage.setItem('museDriveNoticeSeen','1'); };
   if(!localStorage.getItem('museDriveNoticeSeen')) $('notice').style.display='block';
-  const sync=()=>{ try{ $('webUrl').textContent=wv.getURL(); $('wBack').disabled=!wv.canGoBack(); $('wFwd').disabled=!wv.canGoForward(); }catch(e){} };
+
+  // Open Muse Drive directly instead of the Muse chat home.
+  // Start from the last Drive address we saw; otherwise go to the
+  // artifacts list and click the "Muse Drive" entry automatically.
+  const ARTIFACTS_URL='https://muse.ai/artifacts';
+  const isListPath=p=>/^\/artifacts\/?$/.test(p);
+  function savedDriveUrl(){
+    try{
+      const u=new URL(localStorage.getItem('museDriveLastUrl')||'');
+      if(u.hostname==='muse.ai'&&u.pathname!=='/'&&!isListPath(u.pathname))return u.href;
+    }catch(e){}
+    return null;
+  }
+  let driveOpened=false, autoOpenRunning=false, prevPath='', redirectedFromHome=false;
+  function openDrive(){
+    driveOpened=false;
+    wv.loadURL(savedDriveUrl()||ARTIFACTS_URL);
+  }
+  $('wHome').onclick=openDrive;
+  wv.setAttribute('src',savedDriveUrl()||ARTIFACTS_URL);
+
+  const FIND_AND_CLICK=`(() => new Promise(resolve => {
+    const deadline = Date.now() + 20000;
+    const tryClick = () => {
+      if (!document.body) return false;
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let node;
+      while ((node = walker.nextNode())) {
+        if (node.textContent.trim() !== 'Muse Drive') continue;
+        let el = node.parentElement;
+        for (let i = 0; el && i < 8; i++, el = el.parentElement) {
+          const tag = el.tagName;
+          if (tag === 'A' || tag === 'BUTTON' || el.getAttribute('role') === 'button' ||
+              el.getAttribute('role') === 'link' || el.onclick ||
+              getComputedStyle(el).cursor === 'pointer') {
+            el.click(); resolve(true); return true;
+          }
+        }
+        if (node.parentElement) { node.parentElement.click(); resolve(true); return true; }
+      }
+      return false;
+    };
+    if (tryClick()) return;
+    const obs = new MutationObserver(() => { if (tryClick()) { obs.disconnect(); clearInterval(iv); } });
+    obs.observe(document.body, { childList: true, subtree: true });
+    const iv = setInterval(() => {
+      if (tryClick()) { clearInterval(iv); obs.disconnect(); }
+      else if (Date.now() > deadline) { clearInterval(iv); obs.disconnect(); resolve(false); }
+    }, 500);
+  }))()`;
+
+  function maybeAutoOpen(url){
+    let u; try{ u=new URL(url); }catch(e){ return; }
+    if(u.hostname!=='muse.ai'||!isListPath(u.pathname)||driveOpened||autoOpenRunning)return;
+    autoOpenRunning=true;
+    wv.executeJavaScript(FIND_AND_CLICK)
+      .catch(()=>{})
+      .finally(()=>{ autoOpenRunning=false; });
+  }
+  function rememberDriveUrl(url,title){
+    let u; try{ u=new URL(url); }catch(e){ return; }
+    if(u.hostname!=='muse.ai')return;
+    if(u.pathname!=='/'&&!isListPath(u.pathname)&&
+       (u.pathname.includes('muse-drive')||/^\/artifacts\/.+/.test(u.pathname)||title==='Muse Drive')){
+      localStorage.setItem('museDriveLastUrl',u.href);
+      driveOpened=true;
+    }
+  }
+  const sync=()=>{
+    try{
+      const url=wv.getURL();
+      $('webUrl').textContent=url;
+      $('wBack').disabled=!wv.canGoBack();
+      $('wFwd').disabled=!wv.canGoForward();
+      let u=null; try{ u=new URL(url); }catch(e){}
+      if(u&&u.hostname==='muse.ai'){
+        rememberDriveUrl(url,wv.getTitle());
+        // After sign-in Muse may land on the chat home; go to the list once.
+        if(!driveOpened&&!redirectedFromHome&&u.pathname==='/'&&
+           (isListPath(prevPath)||/login|auth|sign/i.test(prevPath))){
+          redirectedFromHome=true;
+          wv.loadURL(ARTIFACTS_URL);
+        }
+        prevPath=u.pathname;
+      }
+      maybeAutoOpen(url);
+    }catch(e){}
+  };
   wv.addEventListener('did-navigate',sync);
   wv.addEventListener('did-navigate-in-page',sync);
   wv.addEventListener('dom-ready',sync);
+  wv.addEventListener('page-title-updated',e=>{ try{ rememberDriveUrl(wv.getURL(),e.title); }catch(err){} });
   // External links (target=_blank / window.open) open in the default browser,
   // except muse.ai itself which stays in the app.
   wv.addEventListener('new-window',e=>{

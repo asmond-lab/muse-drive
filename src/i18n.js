@@ -4,8 +4,8 @@
   const STRINGS = {
     en: {
       tabLocal: '🖥 This PC', back: 'Back', forward: 'Forward', reload: 'Reload',
-      home: '⌂ Home', guide: 'How to open Muse Drive', close: 'Close',
-      notice: 'First time here? <b>Sign in at muse.ai</b>, then open <b>Muse Drive</b> from the spaces list on the left. Your sign-in is saved in this app, so next time it opens right away.',
+      home: '⌂ Muse Drive', guide: 'Help', close: 'Close',
+      notice: 'First time here? <b>Sign in at muse.ai</b> and <b>Muse Drive</b> opens automatically. Your sign-in is saved in this app, so next time it opens right away.',
       up: 'Up', refresh: 'Refresh', searchPh: 'Search this folder',
       newFolder: '＋ New folder', newText: 'New text file', cut: 'Cut', copy: 'Copy',
       paste: 'Paste', rename: 'Rename', del: 'Delete', sort: 'Sort', view: 'View',
@@ -38,8 +38,8 @@
     },
     ko: {
       tabLocal: '🖥 내 PC', back: '뒤로', forward: '앞으로', reload: '새로고침',
-      home: '⌂ 홈', guide: 'Muse Drive 여는 법', close: '닫기',
-      notice: '처음 실행하셨네요. <b>muse.ai에 로그인</b>한 뒤, 왼쪽 스페이스 목록에서 <b>Muse Drive</b>를 여세요. 로그인 세션은 이 앱에 저장돼 다음 실행 때는 바로 열립니다.',
+      home: '⌂ Muse Drive', guide: '도움말', close: '닫기',
+      notice: '처음 실행하셨네요. <b>muse.ai에 로그인</b>하면 <b>Muse Drive</b>가 자동으로 열립니다. 로그인 세션은 이 앱에 저장돼 다음 실행 때는 바로 열립니다.',
       up: '위로', refresh: '새로 고침', searchPh: '현재 폴더 검색',
       newFolder: '＋ 새 폴더', newText: '새 텍스트 파일', cut: '잘라내기', copy: '복사',
       paste: '붙여넣기', rename: '이름 바꾸기', del: '삭제', sort: '정렬', view: '보기',
@@ -72,8 +72,8 @@
     },
     ja: {
       tabLocal: '🖥 このPC', back: '戻る', forward: '進む', reload: '再読み込み',
-      home: '⌂ ホーム', guide: 'Muse Driveの開き方', close: '閉じる',
-      notice: 'はじめまして。<b>muse.aiにサインイン</b>して、左のスペース一覧から<b>Muse Drive</b>を開いてください。サインインはこのアプリに保存されるので、次回からはすぐ開きます。',
+      home: '⌂ Muse Drive', guide: 'ヘルプ', close: '閉じる',
+      notice: 'はじめまして。<b>muse.aiにサインイン</b>すると、<b>Muse Drive</b>が自動で開きます。サインインはこのアプリに保存されるので、次回からはすぐ開きます。',
       up: '上へ', refresh: '更新', searchPh: 'このフォルダーを検索',
       newFolder: '＋ 新しいフォルダー', newText: '新しいテキストファイル', cut: '切り取り', copy: 'コピー',
       paste: '貼り付け', rename: '名前の変更', del: '削除', sort: '並べ替え', view: '表示',
@@ -106,8 +106,8 @@
     },
     'zh-CN': {
       tabLocal: '🖥 此电脑', back: '后退', forward: '前进', reload: '重新加载',
-      home: '⌂ 主页', guide: '如何打开 Muse Drive', close: '关闭',
-      notice: '第一次打开？先<b>登录 muse.ai</b>，然后从左侧空间列表打开 <b>Muse Drive</b>。登录状态会保存在此应用中，下次可直接打开。',
+      home: '⌂ Muse Drive', guide: '帮助', close: '关闭',
+      notice: '第一次打开？<b>登录 muse.ai</b> 后，<b>Muse Drive</b> 会自动打开。登录状态会保存在此应用中，下次可直接打开。',
       up: '向上', refresh: '刷新', searchPh: '搜索此文件夹',
       newFolder: '＋ 新建文件夹', newText: '新建文本文件', cut: '剪切', copy: '复制',
       paste: '粘贴', rename: '重命名', del: '删除', sort: '排序', view: '查看',
