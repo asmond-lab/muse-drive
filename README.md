@@ -14,7 +14,7 @@ This is not a browser window in disguise. The app draws its own Explorer-style s
 - **Use Google Drive the same way.** Sign in with Google directly from the app and manage your Drive in the same screen: folders, upload, download, preview, rename, move, copy, trash, and permanent delete.
 - **Manage local files too.** Quick access folders, your drives, and the usual Explorer behavior.
 - **Select by dragging.** Draw a box around files, or use `Ctrl`+click and `Shift`+click.
-- **Shortcuts you already know.** `Ctrl+A` select all, `Delete` trash, `Shift+D` permanent delete (asks first), `F2` rename, `Enter` open, `Ctrl+X/C/V` cut/copy/paste, `Alt+↑` up one folder.
+- **Shortcuts you already know.** `Ctrl+A` select all, `Delete` trash, `Shift+D` permanent delete (asks first), `F2` rename, `Enter` open, `Ctrl+X/C/V` cut/copy/paste, `Alt+↑` up one folder, arrow keys to move (hold `Shift` to extend the selection), type a name to jump to it, `Shift+F10` for the menu.
 - **Drag and drop.** Move files between folders, hold `Ctrl` while dragging to copy instead, or drop files from Windows Explorer to upload or copy them into the current folder.
 - **Preview in the app.** Images, video, audio, PDF, and text open right here.
 - **Four languages.** English, Korean, Japanese, and Simplified Chinese, following your Windows language.

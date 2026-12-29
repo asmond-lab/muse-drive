@@ -51,7 +51,7 @@ save:'Save',
 googleSetup:'Google Drive setup: press Connect and sign in to Google in the window that opens. That is all — no keys to create. Your session is kept in the app; if Google asks you to sign in again later, reconnect the same way.',
 museSetup:'Muse setup: press Connect and sign in. Your Muse Drive space files then appear here in the app.',
 storageUsed:'{used} of {total} used', starred:'Starred', recent:'Recent',
-helpShortcuts:'Shortcuts: Ctrl+A select all · Delete trash · Shift+D delete · F2 rename · Enter open · drag to select or move',
+helpShortcuts:'Shortcuts: arrow keys move · type a name to jump · Ctrl+A select all · Delete trash · Shift+D delete · F2 rename · Enter open · Shift+F10 menu · drag to select or move',
       language: 'Language'
     },
     ko: {
@@ -103,7 +103,7 @@ save:'저장',
 googleSetup:'구글 드라이브 설정: 연결을 누르고 열리는 창에서 구글에 로그인하세요. 그게 전부예요. 만들 키는 없습니다. 세션은 앱에 유지되고, 나중에 구글이 다시 로그인을 요구하면 같은 방법으로 다시 연결하세요.',
 museSetup:'뮤즈 설정: 연결을 누르고 로그인하세요. 그러면 Muse Drive 스페이스의 파일이 이 앱에 나타납니다.',
 storageUsed:'{total} 중 {used} 사용', starred:'즐겨찾기', recent:'최근 항목',
-helpShortcuts:'단축키: Ctrl+A 전체 선택 · Delete 휴지통 · Shift+D 삭제 · F2 이름 바꾸기 · Enter 열기 · 드래그로 선택·이동',
+helpShortcuts:'단축키: 방향키 이동 · 이름 타이핑으로 점프 · Ctrl+A 전체 선택 · Delete 휴지통 · Shift+D 삭제 · F2 이름 바꾸기 · Enter 열기 · Shift+F10 메뉴 · 드래그로 선택·이동',
       language: '언어'
     },
     ja: {
@@ -155,7 +155,7 @@ save:'保存',
 googleSetup:'Google Drive の設定: 接続を押して、開いたウィンドウで Google にサインインしてください。それだけです。キーを作る必要はありません。セッションはアプリに保持され、後で Google に再サインインを求められたら同じ方法で接続し直してください。',
 museSetup:'Muse の設定: 接続を押してサインインしてください。Muse Drive スペースのファイルがこのアプリに表示されます。',
 storageUsed:'{total} 中 {used} 使用', starred:'スター付き', recent:'最近',
-helpShortcuts:'ショートカット: Ctrl+A すべて選択 · Delete ごみ箱 · Shift+D 削除 · F2 名前の変更 · Enter 開く · ドラッグで選択・移動',
+helpShortcuts:'ショートカット: 矢印キーで移動 · 名前を入力してジャンプ · Ctrl+A すべて選択 · Delete ごみ箱 · Shift+D 削除 · F2 名前の変更 · Enter 開く · Shift+F10 メニュー · ドラッグで選択・移動',
       language: '言語'
     },
     'zh-CN': {
@@ -207,7 +207,7 @@ save:'保存',
 googleSetup:'Google Drive 设置：点击连接，在打开的窗口中登录 Google 即可。无需创建任何密钥。会话会保存在应用中；如果 Google 之后要求重新登录，用同样的方法重新连接即可。',
 museSetup:'Muse 设置：点击连接并登录。之后 Muse Drive 空间的文件会显示在此应用中。',
 storageUsed:'已用 {used} / {total}', starred:'已加星标', recent:'最近',
-helpShortcuts:'快捷键：Ctrl+A 全选 · Delete 回收站 · Shift+D 删除 · F2 重命名 · Enter 打开 · 拖动选择或移动',
+helpShortcuts:'快捷键：方向键移动 · 输入名称跳转 · Ctrl+A 全选 · Delete 回收站 · Shift+D 删除 · F2 重命名 · Enter 打开 · Shift+F10 菜单 · 拖动选择或移动',
       language: '语言'
     }
   };
