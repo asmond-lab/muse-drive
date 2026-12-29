@@ -51,35 +51,46 @@ svg{flex-shrink:0}
 #tabbar{display:flex;gap:4px;align-items:center;padding:7px 12px 0}
 .tab{padding:7px 16px;border:1px solid var(--border);border-bottom:0;border-radius:10px 10px 0 0;background:var(--side);color:var(--muted)}
 .tab.on{background:var(--panel);color:var(--text);font-weight:600}
-#webPane{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--panel);border-top:1px solid var(--border)}
+#webPane{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--panel)}
 #webbar{display:flex;gap:4px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--cmd) 82%,transparent);backdrop-filter:blur(14px)}
 #webUrl{flex:1;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;padding:0 8px}
 #notice{display:none;padding:9px 14px;background:var(--sel);border-bottom:1px solid var(--border)}
 #notice button{float:right}
 webview{flex:1;width:100%}
-#localPane{flex:1;display:none;flex-direction:column;min-height:0;border-top:1px solid var(--border)}
+#localPane{flex:1;display:none;flex-direction:column;min-height:0}
 #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:color-mix(in srgb,var(--panel) 90%,transparent);backdrop-filter:blur(16px);border:1px solid var(--border);border-radius:11px;box-shadow:0 12px 36px rgba(0,0,0,.24);padding:10px 16px;display:none;z-index:60}
-#langSel{margin-left:auto;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:13px}
+#langSel{width:100%;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:13px}
+#appMenuBtn{position:fixed;top:8px;right:10px;z-index:80;width:34px;height:30px;border-radius:9px;background:color-mix(in srgb,var(--panel) 72%,transparent);backdrop-filter:blur(12px);border:1px solid var(--border);opacity:.55;font-size:16px;line-height:1}
+#appMenuBtn:hover{opacity:1}
+#appMenu{position:fixed;top:44px;right:10px;z-index:80;display:none;flex-direction:column;gap:2px;min-width:210px;padding:6px;background:color-mix(in srgb,var(--panel) 92%,transparent);backdrop-filter:blur(16px);border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 36px rgba(0,0,0,.24)}
+#appMenu.open{display:flex}
+#appMenu button{text-align:left;padding:8px 10px}
+#appMenu button.on{font-weight:600;background:var(--sel)}
+#appMenu hr{border:0;border-top:1px solid var(--border);margin:4px 2px}
+#appMenu .row{display:flex;gap:2px}
+#appMenu .row button{flex:1;text-align:center}
 </style>
 </head>
 <body>
-<div id="tabbar">
-  <button class="tab on" id="tabWeb">☁ Muse Drive</button>
-  <button class="tab" id="tabLocal" data-i18n="tabLocal"></button>
+<button id="appMenuBtn" title="Menu">⋯</button>
+<div id="appMenu">
+  <button id="tabWeb" class="on">☁ Muse Drive</button>
+  <button id="tabLocal" data-i18n="tabLocal"></button>
+  <hr>
+  <div class="row">
+    <button id="wBack" data-i18n-title="back">←</button>
+    <button id="wFwd" data-i18n-title="forward">→</button>
+    <button id="wReload" data-i18n-title="reload">⟳</button>
+  </div>
+  <button id="wHome" data-i18n="home" data-i18n-title="home"></button>
+  <button id="wGuide" data-i18n="guide" data-i18n-title="guide"></button>
+  <hr>
   <select id="langSel" title="Language">
     <option value="en">English</option><option value="ko">한국어</option>
     <option value="ja">日本語</option><option value="zh-CN">中文（简体）</option>
   </select>
 </div>
 <div id="webPane">
-  <div id="webbar">
-    <button id="wBack" data-i18n-title="back">←</button>
-    <button id="wFwd" data-i18n-title="forward">→</button>
-    <button id="wReload" data-i18n-title="reload">⟳</button>
-    <button id="wHome" data-i18n="home" data-i18n-title="home"></button>
-    <span id="webUrl">muse.ai/artifacts</span>
-    <button id="wGuide" data-i18n="guide" data-i18n-title="guide"></button>
-  </div>
   <div id="notice"><span id="noticeText"></span><button id="noticeClose" data-i18n="close"></button></div>
   <webview id="museWeb" src="about:blank" partition="persist:muse" allowpopups></webview>
 </div>
@@ -436,8 +447,16 @@ applyLang();
     $('tabWeb').classList.toggle('on',web);
     $('tabLocal').classList.toggle('on',!web);
   }
+  const appMenu=$('appMenu');
+  $('appMenuBtn').onclick=e=>{ e.stopPropagation(); appMenu.classList.toggle('open'); };
+  document.addEventListener('click',e=>{ if(!appMenu.contains(e.target)) appMenu.classList.remove('open'); });
+  appMenu.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>appMenu.classList.remove('open')));
   $('tabWeb').onclick=()=>showTab(true);
   $('tabLocal').onclick=()=>showTab(false);
+  document.addEventListener('keydown',e=>{
+    if((e.ctrlKey||e.metaKey)&&e.key==='1'){ e.preventDefault(); showTab(true); }
+    if((e.ctrlKey||e.metaKey)&&e.key==='2'){ e.preventDefault(); showTab(false); }
+  });
   $('wBack').onclick=()=>{ if(wv.canGoBack()) wv.goBack(); };
   $('wFwd').onclick=()=>{ if(wv.canGoForward()) wv.goForward(); };
   $('wReload').onclick=()=>wv.reload();
@@ -446,8 +465,8 @@ applyLang();
   if(!localStorage.getItem('museDriveNoticeSeen')) $('notice').style.display='block';
 
   // Open Muse Drive directly instead of the Muse chat home.
-  // Start from the last Drive address we saw; otherwise go to the
-  // artifacts list and click the "Muse Drive" entry automatically.
+  // Start from the last Drive address we saw; otherwise load muse.ai and
+  // open Muse Drive from the sidebar spaces section automatically.
   const ARTIFACTS_URL='https://muse.ai/artifacts';
   const isListPath=p=>/^\/artifacts\/?$/.test(p);
   function savedDriveUrl(){
@@ -459,45 +478,114 @@ applyLang();
   }
   let driveOpened=false, autoOpenRunning=false, prevPath='', redirectedFromHome=false;
   function openDrive(){
-    driveOpened=false;
+    driveOpened=false; autoOpenAttempts=0;
     wv.loadURL(savedDriveUrl()||ARTIFACTS_URL);
   }
   $('wHome').onclick=openDrive;
   wv.setAttribute('src',savedDriveUrl()||ARTIFACTS_URL);
 
+  // The /artifacts list only shows files, not spaces. Muse Drive lives in
+  // the left sidebar's spaces section, so: first look for a "Muse Drive"
+  // entry in the sidebar/nav (or a link to it), and if it is not visible,
+  // open the spaces/library panel via its sidebar button and look again.
   const FIND_AND_CLICK=`(() => new Promise(resolve => {
-    const deadline = Date.now() + 20000;
-    const tryClick = () => {
-      if (!document.body) return false;
-      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      let node;
-      while ((node = walker.nextNode())) {
-        if (node.textContent.trim() !== 'Muse Drive') continue;
-        let el = node.parentElement;
-        for (let i = 0; el && i < 8; i++, el = el.parentElement) {
-          const tag = el.tagName;
-          if (tag === 'A' || tag === 'BUTTON' || el.getAttribute('role') === 'button' ||
-              el.getAttribute('role') === 'link' || el.onclick ||
-              getComputedStyle(el).cursor === 'pointer') {
-            el.click(); resolve(true); return true;
-          }
-        }
-        if (node.parentElement) { node.parentElement.click(); resolve(true); return true; }
-      }
-      return false;
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const visible = el => {
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      const st = getComputedStyle(el);
+      return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden';
     };
-    if (tryClick()) return;
-    const obs = new MutationObserver(() => { if (tryClick()) { obs.disconnect(); clearInterval(iv); } });
-    obs.observe(document.body, { childList: true, subtree: true });
-    const iv = setInterval(() => {
-      if (tryClick()) { clearInterval(iv); obs.disconnect(); }
-      else if (Date.now() > deadline) { clearInterval(iv); obs.disconnect(); resolve(false); }
-    }, 500);
+    const label = el => ((el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('title'))) || '').trim();
+    const text = el => (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
+    const clickables = () => Array.from(document.querySelectorAll(
+      'a, button, [role="button"], [role="link"], [role="menuitem"], [tabindex]')).filter(visible);
+    const inSidebar = el => {
+      const r = el.getBoundingClientRect();
+      return r.left < 110 || !!el.closest('nav, aside, [role="navigation"], [role="menu"], [role="dialog"]');
+    };
+    function findDrive() {
+      let best = null, bestScore = -1;
+      for (const el of clickables()) {
+        const href = el.getAttribute && (el.getAttribute('href') || '');
+        const lab = label(el), txt = text(el);
+        let score = -1;
+        if (/muse-drive/.test(href)) score = 100;
+        else if (lab === 'Muse Drive' || txt === 'Muse Drive') score = 90;
+        else if (lab.includes('Muse Drive') && lab.length < 40) score = 70;
+        else if (txt.startsWith('Muse Drive') && txt.length < 40) score = 60;
+        if (score < 0) continue;
+        if (inSidebar(el)) score += 50;
+        // Avoid chat messages / cards in the main column mentioning the name.
+        if (!inSidebar(el) && score < 100) continue;
+        if (score > bestScore) { bestScore = score; best = el; }
+      }
+      return best;
+    }
+    function findSpacesButton() {
+      const words = /^(spaces?|library|apps?|more|스페이스|라이브러리|더 보기|スペース|ライブラリ|空间|资料库)$/i;
+      let best = null, bestScore = -1;
+      for (const el of clickables()) {
+        const href = el.getAttribute && (el.getAttribute('href') || '');
+        const lab = label(el), txt = text(el);
+        let score = -1;
+        if (words.test(lab) || words.test(txt)) score = 80;
+        else if (/spaces|library|스페이스|라이브러리/i.test(lab) && lab.length < 40) score = 60;
+        else if (/\/(spaces|library)\/?$/.test(href)) score = 50;
+        if (score < 0) continue;
+        if (inSidebar(el)) score += 50;
+        if (score > bestScore) { bestScore = score; best = el; }
+      }
+      return best;
+    }
+    (async () => {
+      const deadline = Date.now() + 30000;
+      let spacesClicks = 0, lastSpacesClick = 0;
+      while (Date.now() < deadline) {
+        const drive = findDrive();
+        if (drive) { drive.click(); resolve(true); return; }
+        // Open the spaces panel at most twice, waiting between tries so a
+        // second click does not just close a panel that was still loading.
+        if (spacesClicks < 2 && Date.now() - lastSpacesClick > 6000) {
+          const btn = findSpacesButton();
+          if (btn) { btn.click(); spacesClicks++; lastSpacesClick = Date.now(); }
+        }
+        await sleep(500);
+      }
+      resolve(false);
+    })();
   }))()`;
 
+  let autoOpenAttempts=0;
+
+  const HIDE_CHROME=`(() => {
+    const hide = () => {
+      document.querySelectorAll('nav, aside, [role="navigation"]').forEach(el => {
+        const r = el.getBoundingClientRect();
+        const st = getComputedStyle(el);
+        if (r.left <= 2 && r.width >= 36 && r.width <= 96 &&
+            r.height > innerHeight * 0.6 &&
+            (st.position === 'fixed' || st.position === 'absolute' || st.position === 'sticky')) {
+          el.style.setProperty('display', 'none', 'important');
+        }
+      });
+      document.querySelectorAll('main, [role="main"]').forEach(el => {
+        if (parseFloat(getComputedStyle(el).marginLeft) > 0)
+          el.style.setProperty('margin-left', '0', 'important');
+      });
+    };
+    hide();
+    if (!window.__mdHideChrome) {
+      window.__mdHideChrome = setInterval(hide, 1000);
+      setTimeout(() => clearInterval(window.__mdHideChrome), 30000);
+    }
+  })()`;
+  function hideChrome(){ try{ wv.executeJavaScript(HIDE_CHROME).catch(()=>{}); }catch(e){} }
   function maybeAutoOpen(url){
     let u; try{ u=new URL(url); }catch(e){ return; }
-    if(u.hostname!=='muse.ai'||!isListPath(u.pathname)||driveOpened||autoOpenRunning)return;
+    if(u.hostname!=='muse.ai'||driveOpened||autoOpenRunning||autoOpenAttempts>=2)return;
+    if(/login|auth|sign/i.test(u.pathname))return;
+    autoOpenAttempts++;
     autoOpenRunning=true;
     wv.executeJavaScript(FIND_AND_CLICK)
       .catch(()=>{})
@@ -515,7 +603,6 @@ applyLang();
   const sync=()=>{
     try{
       const url=wv.getURL();
-      $('webUrl').textContent=url;
       $('wBack').disabled=!wv.canGoBack();
       $('wFwd').disabled=!wv.canGoForward();
       let u=null; try{ u=new URL(url); }catch(e){}
@@ -533,8 +620,8 @@ applyLang();
     }catch(e){}
   };
   wv.addEventListener('did-navigate',sync);
-  wv.addEventListener('did-navigate-in-page',sync);
-  wv.addEventListener('dom-ready',sync);
+  wv.addEventListener('did-navigate-in-page',()=>{ sync(); hideChrome(); });
+  wv.addEventListener('dom-ready',()=>{ sync(); hideChrome(); });
   wv.addEventListener('page-title-updated',e=>{ try{ rememberDriveUrl(wv.getURL(),e.title); }catch(err){} });
   // External links (target=_blank / window.open) open in the default browser,
   // except muse.ai itself which stays in the app.
