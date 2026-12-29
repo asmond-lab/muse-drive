@@ -1,0 +1,62 @@
+{
+  "author": "asmond-lab",
+  "build": {
+    "appId": "ai.muse.drive",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "productName": "Muse Drive",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "MuseDrive-Setup-${version}.exe",
+      "signAndEditExecutable": false,
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "MuseDrive-Setup-${version}.exe"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "asmond-lab",
+        "repo": "muse-drive"
+      }
+    ]
+  },
+  "description": "Muse Drive and a local file explorer in one Windows app",
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "license": "MIT",
+  "main": "src/main.js",
+  "name": "muse-drive",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64",
+    "publish": "electron-builder --win nsis --x64 --publish always"
+  },
+  "version": "1.2.0",
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/asmond-lab/muse-drive.git"
+  },
+  "homepage": "https://github.com/asmond-lab/muse-drive"
+}
