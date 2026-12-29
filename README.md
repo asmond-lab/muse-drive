@@ -4,108 +4,76 @@
 
 # Muse Drive for Windows
 
-Your Muse Drive, your Google Drive, and the files on your PC — in one small Windows app.
+Your Muse Drive, your Google Drive, and the files on your PC — in one native Windows app.
 
-If you use Muse, your files live in Muse Drive. But opening a browser, signing in, and finding the right space every time you want a file gets old fast. Muse Drive for Windows puts that drive in its own app window — the drive fills the whole window, with no chat screen, tabs, or toolbars in the way. A simple explorer for the files already on your computer is one menu away. Sign in once, and from then on your drive is one click away, just like any other folder on your PC.
+This is not a browser window in disguise. The app draws its own Explorer-style screen — sidebar, command bar, address path, search, icon/list/details views, a details pane, and a status bar — and connects to your accounts behind the scenes. Muse Drive files (your 150 GB space), Google Drive files, and local files all live in the same window, managed the same way.
 
 ## What you can do
 
-- **Open Muse Drive like a desktop app.** The drive fills the whole app window, just like a folder on your PC. Sign in once and you stay signed in, so the next time you open the app your files are just there.
-- **Manage Google Drive without leaving the app.** First connect Google Drive in Muse (in Muse's connector settings). After that, pick **Google Drive** in the drive's left sidebar — or use the **⋯ menu → Google Drive** shortcut in this app — and browse folders, preview files, rename, move, and delete in the same window. No jumping to the Google Drive website.
-- **Work with local files the familiar way.** **This PC** (⋯ menu, or `Ctrl+2`) is a small file explorer: sidebar with your usual folders and drives, address bar with back/forward/up, icon, list, and details views, sorting, and search within the current folder.
-- **Select files by dragging.** Draw a box around files to select several at once, just like in Windows Explorer — hold at the edge and the view scrolls so you can keep selecting. `Ctrl`+click and `Shift`+click work too.
-- **Use the shortcuts you already know.** `Ctrl+A` select all, `Delete` send to the Recycle Bin, `Shift+D` delete permanently (it asks first), `F2` rename, `Enter` open, `Ctrl+X/C/V` cut, copy, and paste.
-- **Drag and drop.** Move files between folders by dragging, hold `Ctrl` while dragging to copy instead, or drop files from Windows Explorer into the current folder to copy them there.
-- **Read it in your language.** English, Korean, Japanese, and Simplified Chinese. The app follows your Windows language, and you can switch any time from the ⋯ menu at the top right.
-- **Stay up to date on its own.** The app checks for new versions and updates itself, so you always have the latest fixes without downloading installers by hand.
+- **Use Muse Drive like a folder on your PC.** Connect your Muse account once, and your 150 GB Muse Drive appears in the sidebar. Browse folders, upload (up to 100 MB per file), download, preview, rename, move, copy, and delete — all inside the app.
+- **Use Google Drive the same way.** Sign in with Google directly from the app and manage your Drive in the same screen: folders, upload, download, preview, rename, move, copy, trash, and permanent delete.
+- **Manage local files too.** Quick access folders, your drives, and the usual Explorer behavior.
+- **Select by dragging.** Draw a box around files, or use `Ctrl`+click and `Shift`+click.
+- **Shortcuts you already know.** `Ctrl+A` select all, `Delete` trash, `Shift+D` permanent delete (asks first), `F2` rename, `Enter` open, `Ctrl+X/C/V` cut/copy/paste, `Alt+↑` up one folder.
+- **Drag and drop.** Move files between folders, or drop files from Windows Explorer to upload or copy them into the current folder.
+- **Preview in the app.** Images, video, audio, PDF, and text open right here.
+- **Four languages.** English, Korean, Japanese, and Simplified Chinese, following your Windows language.
+- **Automatic updates.** New versions download in the background and apply when you restart.
 
-## What's on screen
+## Install
 
-The drive fills the whole window. There are no tabs or toolbars — everything else lives in the small **⋯ menu** at the top right.
+Download the latest `MuseDrive-Setup-x.y.z.exe` from [Releases](https://github.com/asmond-lab/muse-drive/releases) and run it. Windows may show a SmartScreen warning because the app is not code-signed yet — choose **More info → Run anyway**.
 
-| Where | What it is |
-| --- | --- |
-| **Muse Drive** (main screen) | Your Muse Drive, filling the window. Sign in to [muse.ai](https://muse.ai) once; the sign-in is remembered. Files you download here go to your Downloads folder. |
-| **Google Drive** (left sidebar, or ⋯ menu) | Your Google Drive, managed inside the same screen. Connect Google Drive in Muse first; after that it just shows up here. |
-| **This PC** (⋯ menu, or `Ctrl+2`) | A simple explorer for local files. Quick access to Desktop, Documents, Downloads, Pictures, Music, and Videos, plus your drives. Press `Ctrl+1` to go back to the drive. |
+## Connect Muse Drive
 
-## Download and install
+1. Open **Settings** (top right) and press **Connect** under Muse Drive.
+2. A sign-in window opens. Sign in to Muse, then open **Muse Drive** once from the space list.
+3. The app finds your drive automatically, the window closes, and your files appear in the main screen.
 
-1. Go to [Releases](https://github.com/asmond-lab/muse-drive/releases).
-2. Download `MuseDrive-Setup-<version>.exe` and run it.
-3. Open Muse Drive from your Start menu or desktop.
+Only the sign-in step uses a web window; everything after that is the app's own screen. Your session is kept in the app, so you normally sign in just once. If Muse asks you to sign in again later, reconnect the same way.
 
-The app is not code-signed yet, so Windows may show a SmartScreen warning the first time. Choose **More info → Run anyway**. This is normal for small open-source apps; the source code is right here if you want to check what you are installing.
+Honest note: Muse does not offer a public API or API key for Drive spaces. The app talks to your own Muse Drive space with your signed-in session — the same connection the space itself uses. That means it can break if Muse changes how spaces work, and reconnecting may be needed from time to time.
 
-## Getting started
+## Connect Google Drive
 
-1. Open the app. Your drive fills the window.
-2. Sign in to Muse. You only do this once — the app remembers your sign-in, and the app opens your drive for you from then on.
-3. To use Google Drive too, connect it in Muse first (Muse's connector settings), then pick **Google Drive** in the left sidebar or from the ⋯ menu.
-4. For files on your computer, open **This PC** from the ⋯ menu or press `Ctrl+2`. `Ctrl+1` brings you back to the drive.
+Google requires every app to use its own OAuth client, and this open-source app cannot ship a shared secret. So you create a free one of your own — it takes a few minutes, once:
 
-## Keyboard shortcuts (This PC)
+1. Go to [Google Cloud Console](https://console.cloud.google.com/), create a project (any name).
+2. Open **APIs & Services → Library**, search for **Google Drive API**, and enable it.
+3. Open **APIs & Services → Credentials → Create credentials → OAuth client ID**, choose **Desktop app**, and create it.
+4. If asked, set up the consent screen first: External, add your own email as a test user.
+5. Copy the **client ID** (and the client secret, if one is shown).
+6. In this app, open **Settings**, paste them under Google Drive, press **Save**, then **Connect** and sign in with Google in your browser.
 
-| Keys | Action |
-| --- | --- |
-| Drag on empty space | Select several files with a box (scrolls at the edges) |
-| `Ctrl`+drag | Copy instead of move |
-| `Ctrl`+click / `Shift`+click | Add to selection / select a range |
-| `Ctrl+A` | Select all |
-| `Enter` | Open |
-| `F2` | Rename |
-| `Delete` | Move to Recycle Bin |
-| `Shift+D` or `Shift+Delete` | Delete permanently (asks first) |
-| `Ctrl+X` / `Ctrl+C` / `Ctrl+V` | Cut / copy / paste |
-| `Ctrl+Shift+N` | New folder |
-| `Esc` | Clear selection |
-
-## Updates
-
-The app checks for a new version when it starts and every few hours. When one is ready, it asks if you want to restart now. If you choose later, the update is applied when you quit the app. You do not need to download anything yourself.
-
-## Language
-
-English, Korean, Japanese, and Simplified Chinese are supported. The app follows your Windows language by default, and you can change it from the ⋯ menu at the top right.
+Your files travel directly between this app and Google. Tokens are stored encrypted with Windows' built-in protection (DPAPI) in your user profile, never in the code.
 
 ## Frequently asked questions
 
-**Do I need a Muse account?**
-Yes. The app signs in to [muse.ai](https://muse.ai), so you need the same account you use with Muse. This PC works without signing in.
+**Do I need a Muse account?** Only for the Muse Drive part. Google Drive and local files work without it.
 
-**Where are my files stored?**
-Your files stay in your Muse Drive, exactly as they do in Muse — this app is just a window onto them. Google Drive files stay in Google Drive. Files in This PC are the files already on your computer; nothing is uploaded. Files you download from the drive are saved to your Downloads folder.
+**Where are my files stored?** Muse Drive files stay in your Muse space, Google files stay in Google Drive, local files stay on your PC. Downloads go to your Downloads folder.
 
-**How do I connect Google Drive?**
-Connect it in Muse first, in Muse's connector settings. The app cannot connect it for you. Once connected, Google Drive appears in the drive's left sidebar, and the ⋯ menu gets a shortcut to it. Everything is managed inside the app — you are not sent to the Google Drive website.
+**Is my password safe?** The app never sees your Muse or Google password. Muse sign-in happens in Muse's own page; Google sign-in happens in your browser.
 
-**Is my sign-in safe?**
-Your sign-in session is stored by the app on your own computer, the same way a browser remembers you. The app never sees or stores your password.
+**Why the SmartScreen warning?** The installer is not code-signed yet. The source is here for anyone to read and build.
 
-**Why does Windows warn me when I install?**
-The installer is not code-signed yet, so SmartScreen shows a warning for apps it does not recognize. Choose **More info → Run anyway**. If you prefer, you can build the app yourself from the source below.
+**Mac or Linux?** Windows only for now.
 
-**Does it work on Mac or Linux?**
-Not yet. This is a Windows app (64-bit). Muse Drive itself works anywhere Muse does, but the packaged app here is for Windows.
+**Is it free?** Yes, MIT licensed.
 
-**Is it free?**
-Yes. It is open source under the MIT license. Use it, change it, and share it.
-
-## Development
-
-You need [Node.js](https://nodejs.org). Then:
+## Develop
 
 ```bash
 npm install
-npm start        # run the app
-npm run dist     # build the Windows installer into dist/
+npm start        # run in development
+npm run dist     # build the Windows installer
 ```
 
-To release a new version, bump `version` in `package.json` and push to `main`. GitHub Actions builds the installer and publishes it to Releases, and installed apps update themselves from there.
+Releases are built by GitHub Actions on Windows runners and published with auto-update metadata.
 
-## Contributing
+## Contribute
 
-Issues and pull requests are welcome. If something does not work, or a translation reads awkwardly, open an issue and say what happened — screenshots help. Small, focused changes are easiest to review.
+Issues and pull requests are welcome. Keep changes small, and please test on Windows if you can.
 
 ## License
 

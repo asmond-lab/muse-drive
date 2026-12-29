@@ -1,755 +1,560 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
 <title>Muse Drive</title>
 <style>
-:root{--bg:#f3f3f3;--panel:#fff;--side:#f9f9f9;--text:#1b1b1b;--muted:#5d5d5d;--border:#e2e2e2;--hover:#ececec;--sel:#cce8ff;--selb:#99d1ff;--accent:#0067c0;--cmd:#fbfbfb}
-@media(prefers-color-scheme:dark){:root{--bg:#202020;--panel:#2b2b2b;--side:#272727;--text:#f3f3f3;--muted:#a6a6a6;--border:#3a3a3a;--hover:#383838;--sel:#0b3d63;--selb:#14629e;--accent:#4cc2ff;--cmd:#2b2b2b}}
-*{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,"Segoe UI","Malgun Gothic","Hiragino Sans","Microsoft YaHei",sans-serif}
-body{background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column;overflow:hidden;font-size:13px;user-select:none}
-button{background:none;border:0;color:var(--text);cursor:pointer;font-size:13px;border-radius:7px;padding:5px 10px;transition:background .12s}
-button:hover:not(:disabled){background:var(--hover)}button:disabled{opacity:.35;cursor:default}
-#topbar{display:flex;gap:8px;align-items:center;padding:8px 12px 4px}
-#addr{flex:1;display:flex;align-items:center;gap:2px;background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:3px 8px;min-height:32px;overflow-x:auto;white-space:nowrap}
-.crumb{padding:3px 6px}.sep{color:var(--muted)}
-#search{width:230px;background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:7px 10px;color:var(--text);outline:none}
-#search:focus{border-color:var(--accent)}
-#cmdbar{display:flex;gap:2px;align-items:center;background:color-mix(in srgb,var(--cmd) 82%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--border);padding:5px 12px;flex-wrap:wrap}
-.divider{width:1px;height:20px;background:var(--border);margin:0 6px}
+:root{--bg:#f3f3f3;--panel:#fff;--text:#1b1b1b;--muted:#666;--border:#ddd;--accent:#0067c0;--sel:#cce8ff;--hover:#eef4fb}
+@media(prefers-color-scheme:dark){:root{--bg:#202020;--panel:#2b2b2b;--text:#f0f0f0;--muted:#aaa;--border:#444;--accent:#4cc2ff;--sel:#0b4a73;--hover:#333}}
+*{box-sizing:border-box}html,body{height:100%;margin:0;font:14px "Segoe UI",system-ui,sans-serif;color:var(--text);background:var(--bg)}
+#app{display:flex;flex-direction:column;height:100%}
+#cmd{display:flex;gap:4px;align-items:center;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap}
+#cmd button,#nav button{background:none;border:1px solid transparent;color:var(--text);padding:5px 9px;border-radius:6px;cursor:pointer;font:inherit}
+#cmd button:hover:not(:disabled),#nav button:hover:not(:disabled){background:var(--hover)}
+#cmd button:disabled,#nav button:disabled{opacity:.4;cursor:default}
+#cmd .sep{width:1px;height:20px;background:var(--border);margin:0 4px}
+#cmd .sp{flex:1}
+#nav{display:flex;gap:4px;align-items:center;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--border)}
+#addr{flex:1;display:flex;gap:2px;align-items:center;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:4px 8px;min-height:30px;overflow:hidden;white-space:nowrap}
+#addr span{cursor:pointer;padding:2px 4px;border-radius:4px}#addr span:hover{background:var(--hover)}
+#search{width:220px;padding:6px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font:inherit}
 #main{flex:1;display:flex;min-height:0}
-#side{width:215px;background:var(--side);border-right:1px solid var(--border);padding:10px 6px;overflow-y:auto;flex-shrink:0}
-.side-h{color:var(--muted);font-size:11px;padding:10px 10px 4px}
-.side-item{display:flex;gap:9px;align-items:center;padding:6px 10px;border-radius:7px;cursor:pointer}
-.side-item:hover{background:var(--hover)}.side-item.on{background:var(--sel)}
-#viewwrap{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--panel)}
-#colhead{display:none;grid-template-columns:1fr 150px 110px 90px;padding:6px 14px;color:var(--muted);border-bottom:1px solid var(--border)}
-#colhead span{cursor:pointer}#colhead span:hover{color:var(--text)}
-#view{flex:1;overflow:auto;position:relative;padding:10px}
-#view.grid{display:grid;grid-template-columns:repeat(auto-fill,96px);gap:6px;align-content:start}
-#view.list,#view.details{display:block}
-.item{border:1px solid transparent;border-radius:10px;cursor:default}
-.item:hover{background:var(--hover)}
-.item.sel{background:var(--sel);border-color:var(--selb)}
-.item.cut{opacity:.45}
-#view.grid .item{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px 8px;text-align:center}
-#view.grid .name{word-break:break-all;line-height:1.3;max-height:2.6em;overflow:hidden}
-#view.list .item{display:flex;align-items:center;gap:10px;padding:4px 10px}
-#view.details .item{display:grid;grid-template-columns:1fr 150px 110px 90px;align-items:center;padding:4px 4px}
-.meta{color:var(--muted)}#view.grid .meta,#view.list .meta{display:none}
-.namecell{display:flex;align-items:center;gap:10px;min-width:0}.namecell .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#status{padding:5px 14px;border-top:1px solid var(--border);color:var(--muted);background:var(--cmd);display:flex;gap:18px}
-#rubber{position:absolute;border:1px solid var(--accent);background:rgba(0,120,215,.18);display:none;pointer-events:none;z-index:5}
-#menu{position:fixed;background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(16px);border:1px solid var(--border);border-radius:11px;box-shadow:0 12px 36px rgba(0,0,0,.24);padding:5px;min-width:210px;display:none;z-index:50}
-#menu div{padding:7px 12px;border-radius:7px;cursor:pointer;display:flex;justify-content:space-between;gap:24px}
-#menu div:hover{background:var(--hover)}#menu .dis{opacity:.4;pointer-events:none}
-#menu hr{border:0;border-top:1px solid var(--border);margin:4px 2px}
-#menu .key{color:var(--muted)}
-.rename-input{width:100%;background:var(--panel);color:var(--text);border:1px solid var(--accent);border-radius:4px;padding:2px 5px;outline:none;font-size:13px;text-align:center}
-.empty{color:var(--muted);text-align:center;padding:60px 0;grid-column:1/-1}
-svg{flex-shrink:0}
-#tabbar{display:flex;gap:4px;align-items:center;padding:7px 12px 0}
-.tab{padding:7px 16px;border:1px solid var(--border);border-bottom:0;border-radius:10px 10px 0 0;background:var(--side);color:var(--muted)}
-.tab.on{background:var(--panel);color:var(--text);font-weight:600}
-#webPane{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--panel)}
-#webbar{display:flex;gap:4px;align-items:center;padding:6px 12px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--cmd) 82%,transparent);backdrop-filter:blur(14px)}
-#webUrl{flex:1;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;padding:0 8px}
-#notice{display:none;padding:9px 14px;background:var(--sel);border-bottom:1px solid var(--border)}
-#notice button{float:right}
-webview{flex:1;width:100%}
-#localPane{flex:1;display:none;flex-direction:column;min-height:0}
-#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:color-mix(in srgb,var(--panel) 90%,transparent);backdrop-filter:blur(16px);border:1px solid var(--border);border-radius:11px;box-shadow:0 12px 36px rgba(0,0,0,.24);padding:10px 16px;display:none;z-index:60}
-#langSel{width:100%;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:13px}
-#appMenuBtn{position:fixed;top:8px;right:10px;z-index:80;width:34px;height:30px;border-radius:9px;background:color-mix(in srgb,var(--panel) 72%,transparent);backdrop-filter:blur(12px);border:1px solid var(--border);opacity:.55;font-size:16px;line-height:1}
-#appMenuBtn:hover{opacity:1}
-#appMenu{position:fixed;top:44px;right:10px;z-index:80;display:none;flex-direction:column;gap:2px;min-width:210px;padding:6px;background:color-mix(in srgb,var(--panel) 92%,transparent);backdrop-filter:blur(16px);border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 36px rgba(0,0,0,.24)}
-#appMenu.open{display:flex}
-#appMenu button{text-align:left;padding:8px 10px}
-#appMenu button.on{font-weight:600;background:var(--sel)}
-#appMenu hr{border:0;border-top:1px solid var(--border);margin:4px 2px}
-#appMenu .row{display:flex;gap:2px}
-#appMenu .row button{flex:1;text-align:center}
-</style>
-</head>
-<body>
-<button id="appMenuBtn" title="Menu">⋯</button>
-<div id="appMenu">
-  <button id="tabWeb" class="on">☁ Muse Drive</button>
-  <button id="goGoogle">☁ Google Drive</button>
-  <button id="tabLocal" data-i18n="tabLocal"></button>
-  <hr>
-  <div class="row">
-    <button id="wBack" data-i18n-title="back">←</button>
-    <button id="wFwd" data-i18n-title="forward">→</button>
-    <button id="wReload" data-i18n-title="reload">⟳</button>
-  </div>
-  <button id="wHome" data-i18n="home" data-i18n-title="home"></button>
-  <button id="wGuide" data-i18n="guide" data-i18n-title="guide"></button>
-  <hr>
-  <select id="langSel" title="Language">
-    <option value="en">English</option><option value="ko">한국어</option>
-    <option value="ja">日本語</option><option value="zh-CN">中文（简体）</option>
-  </select>
-</div>
-<div id="webPane">
-  <div id="notice"><span id="noticeText"></span><button id="noticeClose" data-i18n="close"></button></div>
-  <webview id="museWeb" src="about:blank" partition="persist:muse" allowpopups></webview>
-</div>
-<div id="localPane" style="display:none">
-<div id="topbar">
-  <button id="back" data-i18n-title="back">←</button>
-  <button id="fwd" data-i18n-title="forward">→</button>
-  <button id="up" data-i18n-title="up">↑</button>
-  <button id="refresh" data-i18n-title="refresh">⟳</button>
+#side{width:215px;background:var(--panel);border-right:1px solid var(--border);padding:10px 6px;overflow:auto}
+#side h4{margin:12px 8px 4px;font-size:12px;color:var(--muted);font-weight:600}
+#side .item{padding:6px 10px;border-radius:6px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#side .item:hover{background:var(--hover)}#side .item.on{background:var(--sel)}
+#side .quota{font-size:12px;color:var(--muted);margin:4px 10px}
+#view{flex:1;overflow:auto;position:relative;padding:10px;outline:none}
+#items.grid{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start}
+.entry{border-radius:8px;cursor:default;user-select:none}
+#items.grid .entry{width:104px;padding:10px 4px;text-align:center}
+.entry .ic{font-size:40px;line-height:1.15}.entry .nm{word-break:break-all;font-size:12.5px;margin-top:4px}
+.entry.sel{background:var(--sel)}.entry.cut{opacity:.5}
+#items.list .entry,#items.details .entry{display:flex;gap:10px;align-items:center;padding:5px 10px}
+#items.list .ic,#items.details .ic{font-size:20px}
+#items.details .c2{width:170px;color:var(--muted)}#items.details .c3{width:110px;color:var(--muted)}#items.details .c4{width:90px;text-align:right;color:var(--muted)}
+#items.details .nm{flex:1;word-break:break-all;margin-top:0}
+#head{display:none;padding:4px 10px;color:var(--muted);font-size:12.5px;border-bottom:1px solid var(--border);margin-bottom:4px}
+#empty{text-align:center;color:var(--muted);margin-top:18vh;font-size:15px}
+#details{width:250px;background:var(--panel);border-left:1px solid var(--border);padding:14px;overflow:auto}
+#details .big{font-size:64px;text-align:center}#details h3{word-break:break-all}
+#details td{padding:3px 6px 3px 0;color:var(--muted);vertical-align:top}#details td+td{color:var(--text);word-break:break-all}
+#status{padding:5px 12px;background:var(--panel);border-top:1px solid var(--border);color:var(--muted);font-size:12.5px;display:flex;gap:16px}
+#menu{position:fixed;background:var(--panel);border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:4px;z-index:50;min-width:200px;display:none}
+#menu button{display:block;width:100%;text-align:left;background:none;border:0;color:var(--text);padding:7px 10px;border-radius:5px;cursor:pointer;font:inherit}
+#menu button:hover:not(:disabled){background:var(--hover)}#menu button:disabled{opacity:.4}
+#rubber{position:absolute;border:1px solid var(--accent);background:rgba(0,103,192,.15);display:none;z-index:5;pointer-events:none}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:60}
+.modal .box{background:var(--panel);border-radius:12px;padding:20px;width:min(640px,92vw);max-height:88vh;overflow:auto}
+.modal input[type=text],.modal input[type=password]{width:100%;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);margin:4px 0 10px;font:inherit}
+.modal button{background:var(--accent);color:#fff;border:0;padding:8px 14px;border-radius:6px;cursor:pointer;font:inherit;margin:0 6px 6px 0}
+.modal button.ghost{background:none;color:var(--text);border:1px solid var(--border)}
+.modal p{color:var(--muted);line-height:1.55}
+#previewBox img,#previewBox video{max-width:100%}#previewBox pre{white-space:pre-wrap;word-break:break-all}
+#toast{position:fixed;bottom:44px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:9px 16px;border-radius:8px;display:none;z-index:70;max-width:80vw}
+.renameInput{width:100%;font:inherit;text-align:center}
+</style></head>
+<body><div id="app">
+<div id="cmd"></div>
+<div id="nav">
+  <button id="backBtn">←</button><button id="fwdBtn">→</button><button id="upBtn">↑</button><button id="refreshBtn">⟳</button>
   <div id="addr"></div>
-  <input id="search" data-i18n-ph="searchPh">
-</div>
-<div id="cmdbar">
-  <button id="newFolder" data-i18n="newFolder"></button>
-  <button id="newText" data-i18n="newText"></button>
-  <div class="divider"></div>
-  <button id="cut" data-i18n="cut"></button>
-  <button id="copy" data-i18n="copy"></button>
-  <button id="paste" data-i18n="paste"></button>
-  <button id="rename" data-i18n="rename"></button>
-  <button id="del" data-i18n="del"></button>
-  <div class="divider"></div>
-  <button id="sortBtn"></button>
-  <button id="viewBtn"></button>
+  <input id="search" type="text">
 </div>
 <div id="main">
   <div id="side"></div>
-  <div id="viewwrap">
-    <div id="colhead"><span data-sort="name" data-i18n="colName"></span><span data-sort="mtime" data-i18n="colDate"></span><span data-sort="ext" data-i18n="colType"></span><span data-sort="size" data-i18n="colSize"></span></div>
-    <div id="view" class="grid"><div id="rubber"></div></div>
-  </div>
+  <div id="view" tabindex="0"><div id="head"></div><div id="items" class="grid"></div><div id="rubber"></div></div>
+  <div id="details"></div>
 </div>
-<div id="status"><span id="stCount"></span><span id="stSel"></span></div>
+<div id="status"></div>
 </div>
-<div id="menu"></div>
-<div id="toast"></div>
+<div id="menu"></div><div id="toast"></div>
+<div class="modal" id="settingsModal"><div class="box" id="settingsBox"></div></div>
+<div class="modal" id="previewModal"><div class="box" id="previewBox"></div></div>
 <script src="i18n.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-let lang=I18N.normalize(localStorage.getItem('museDriveLang')||navigator.language);
+let lang=localStorage.getItem('lang')||I18N.normalize(navigator.language);
 const t=(k,v)=>I18N.t(lang,k,v);
-let cwd='', entries=[], shown=[], selected=new Set(), anchor=null;
-let history=[], hIdx=-1, clip=null, viewMode='grid', sortKey='name', sortAsc=true;
-const SORTS=[['name','sortName'],['mtime','sortDate'],['size','sortSize'],['ext','sortType']];
-const VIEWS=[['grid','viewGrid'],['list','viewList'],['details','viewDetails']];
-const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function fmtSize(n){if(n<1024)return n+' B';const u=['KB','MB','GB','TB'];let i=-1;do{n/=1024;i++}while(n>=1024&&i<3);return n.toFixed(1)+' '+u[i]}
-function fmtDate(ms){const d=new Date(ms);const loc=I18N.LOCALES[lang];return d.toLocaleDateString(loc)+' '+d.toLocaleTimeString(loc,{hour:'2-digit',minute:'2-digit'})}
-function icon(e,big){
-  const s=big?44:20;
-  if(e.isDir)return `<svg width="${s}" height="${s}" viewBox="0 0 48 48"><path d="M4 12a3 3 0 013-3h11l4 5h19a3 3 0 013 3v20a3 3 0 01-3 3H7a3 3 0 01-3-3z" fill="#f7c948"/><path d="M4 19h40v18a3 3 0 01-3 3H7a3 3 0 01-3-3z" fill="#ffd970"/></svg>`;
-  const colors={png:'#2e9e5b',jpg:'#2e9e5b',jpeg:'#2e9e5b',gif:'#2e9e5b',webp:'#2e9e5b',mp4:'#8e44ad',mkv:'#8e44ad',mp3:'#d35400',wav:'#d35400',pdf:'#c0392b',zip:'#b7950b','7z':'#b7950b',rar:'#b7950b',exe:'#0067c0',msi:'#0067c0',docx:'#2471a3',xlsx:'#1e8449',pptx:'#ca6f1e',txt:'#7f8c8d',md:'#7f8c8d'};
-  const c=colors[e.ext]||'#95a5a6';
-  return `<svg width="${s}" height="${s}" viewBox="0 0 48 48"><path d="M12 3h16l9 9v33H12z" fill="#fdfdfd" stroke="${c}" stroke-width="2.5"/><path d="M28 3v9h9" fill="none" stroke="${c}" stroke-width="2.5"/><rect x="15" y="30" width="18" height="9" rx="2" fill="${c}"/><text x="24" y="37" font-size="6.5" fill="#fff" text-anchor="middle" font-family="Segoe UI">${esc((e.ext||t('file')).slice(0,4).toUpperCase())}</text></svg>`;
+let source='local';
+let stack=[];
+let entries=[],shown=[],selected=new Set(),anchor=null,clip=null;
+let viewMode=localStorage.getItem('view')||'grid',sortKey='name',sortAsc=true,query='';
+let history=[],histIdx=-1;
+let museData=null,googleAbout=null,localPaths=null,localDrives=[];
+let museConnected=false,googleConnected=false,googleEmail='';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(m){const el=$('toast');el.textContent=m;el.style.display='block';clearTimeout(el._t);el._t=setTimeout(()=>el.style.display='none',4500)}
+function fmtSize(n){if(!n)return'0 B';const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+' '+u[i]}
+function fmtDate(ms){if(!ms)return'';const d=new Date(ms);return d.toLocaleDateString(I18N.LOCALES[lang])+' '+d.toLocaleTimeString(I18N.LOCALES[lang],{hour:'2-digit',minute:'2-digit'})}
+function icon(e){if(e.isDir)return'📁';const x=e.ext||'';
+  if(['png','jpg','jpeg','gif','webp','bmp','svg'].includes(x))return'🖼️';
+  if(['mp4','webm','mov','mkv','avi'].includes(x))return'🎬';
+  if(['mp3','wav','ogg','flac'].includes(x))return'🎵';
+  if(x==='pdf')return'📕';if(['zip','7z','rar','tar','gz'].includes(x))return'🗜️';
+  if(['doc','docx','hwp','hwpx'].includes(x))return'📘';
+  if(['xls','xlsx','csv'].includes(x))return'📗';if(['ppt','pptx'].includes(x))return'📙';
+  if(['exe','msi'].includes(x))return'⚙️';return'📄'}
+const cur=()=>stack[stack.length-1]||null;
+const inTrash=()=>!!(cur()&&cur().id==='__trash__');
+const selEntries=()=>shown.filter(e=>selected.has(e.id));
+
+// ---------- Loading per source ----------
+async function loadEntries(){
+  entries=[];
+  if(source==='local'){
+    const list=await api.list(cur().id);
+    entries=list.map(e=>({...e,id:e.path}));
+  }else if(source==='google'){
+    entries=await api.googleList(inTrash()?null:cur().id,inTrash());
+  }else if(source==='muse'){
+    museData=await api.museAction('getDrive',{});
+    const fid=inTrash()?null:cur().id;
+    const folders=museData.folders.filter(f=>inTrash()?f.trashed:(!f.trashed&&f.parentId===fid));
+    const files=museData.files.filter(f=>inTrash()?f.trashed:(!f.trashed&&f.folderId===fid));
+    entries=[
+      ...folders.map(f=>({id:'f'+f.id,rawId:f.id,name:f.name,isDir:true,size:0,mtime:Date.parse(f.updatedAt)||0,ext:''})),
+      ...files.map(f=>({id:'x'+f.id,rawId:f.id,name:f.name,isDir:false,size:f.size,mtime:Date.parse(f.updatedAt)||0,
+        ext:(f.name.split('.').pop()||'').toLowerCase(),mime:f.mime,url:f.url,starred:f.starred}))
+    ];
+  }
 }
-async function navigate(dir,push=true){
-  try{entries=await api.list(dir)}catch(err){alert(t('folderFail',{msg:err.message}));return}
-  cwd=dir;selected.clear();anchor=null;$('search').value='';
-  if(push){history=history.slice(0,hIdx+1);history.push(dir);hIdx++}
-  renderAddr();renderSide();render();
+async function go(src,newStack,push=true){
+  source=src;stack=newStack;selected.clear();anchor=null;query='';$('search').value='';
+  try{await loadEntries()}catch(e){entries=[];toast(e.message||String(e))}
+  if(push){history=history.slice(0,histIdx+1);history.push({src,stack:JSON.parse(JSON.stringify(stack))});histIdx=history.length-1}
+  renderAll();
 }
-function renderAddr(){
-  const parts=cwd.split(/[\\/]/).filter(Boolean);
-  const isWin=/^[A-Za-z]:/.test(cwd);
-  let html='',acc=isWin?'':'/';
-  parts.forEach((p,i)=>{
-    acc+=p+(isWin?'\\':'/');
-    const target=acc;
-    html+=(i?'<span class="sep">›</span>':'')+`<button class="crumb" data-p="${esc(target)}">${esc(p)}</button>`;
-  });
-  $('addr').innerHTML=html||esc(cwd);
-  $('addr').querySelectorAll('.crumb').forEach(b=>b.onclick=()=>navigate(b.dataset.p));
-  $('back').disabled=hIdx<=0;$('fwd').disabled=hIdx>=history.length-1;
-  $('up').disabled=parts.length<=1;
+const refresh=()=>go(source,stack,false);
+function openRoot(src){
+  if(src==='muse')return go('muse',[{id:null,name:t('museDrive')}]);
+  if(src==='google')return go('google',[{id:'root',name:t('googleDrive')}]);
+  return go('local',[{id:localPaths.home,name:t('homeFolder')}]);
 }
-let sideItems=[];
-async function buildSide(){
-  const p=await api.paths(),drives=await api.drives();
-  sideItems=[
-    [t('quickAccess'),null],
-    [t('desktop'),p.desktop],[t('documents'),p.documents],[t('downloads'),p.downloads],
-    [t('pictures'),p.pictures],[t('music'),p.music],[t('videos'),p.videos],
-    [t('thisPC'),null],[t('homeFolder'),p.home],...drives.map(d=>[d.name,d.path])
-  ];
-  renderSide();
+async function openEntry(e){
+  if(e.isDir){
+    if(source==='local')return go('local',[{id:e.path,name:e.name}].length?[...stack,{id:e.path,name:e.name}]:stack);
+    return go(source,[...stack,{id:source==='muse'?e.rawId:e.id,name:e.name}]);
+  }
+  return preview(e);
 }
-function renderSide(){
-  $('side').innerHTML=sideItems.map(([n,p])=>p===null
-    ?`<div class="side-h">${esc(n)}</div>`
-    :`<div class="side-item ${p===cwd?'on':''}" data-p="${esc(p)}">${icon({isDir:true},18)}${esc(n)}</div>`).join('');
-  $('side').querySelectorAll('.side-item').forEach(el=>{
-    el.onclick=()=>navigate(el.dataset.p);
-    el.ondragover=e=>{e.preventDefault();e.dataTransfer.dropEffect=(e.ctrlKey||e.metaKey)?'copy':'move'};
-    el.ondrop=async e=>{e.preventDefault();await dropInto(e,el.dataset.p)};
-  });
+async function preview(e){
+  try{
+    let p;
+    if(source==='local')p=await api.previewLocal(e.path);
+    else if(source==='google')p=await api.googlePreview(e.id,e.name,e.mime);
+    else p=await api.musePreview(e.name,e.url);
+    const box=$('previewBox');
+    let body='<p>'+esc(t('noPreview'))+'</p>';
+    if(p.kind==='text')body='<pre>'+esc(p.text)+'</pre>';
+    else if(p.kind==='image')body='<img src="'+p.dataUrl+'">';
+    else if(p.kind==='video')body='<video controls autoplay src="'+p.dataUrl+'"></video>';
+    else if(p.kind==='audio')body='<audio controls autoplay src="'+p.dataUrl+'"></audio>';
+    else if(p.kind==='pdf')body='<embed type="application/pdf" style="width:100%;height:65vh" src="'+p.dataUrl+'">';
+    box.innerHTML='<h3>'+esc(e.name)+'</h3>'+body+
+      '<p><button class="ghost" onclick="document.getElementById(\'previewModal\').style.display=\'none\'">'+esc(t('close'))+'</button></p>';
+    $('previewModal').style.display='flex';
+  }catch(err){toast(err.message||String(err))}
 }
+$('previewModal').addEventListener('click',e=>{if(e.target.id==='previewModal')e.target.style.display='none'});
+
+// ---------- Rendering ----------
 function applySortFilter(){
-  const q=$('search').value.trim().toLowerCase();
-  shown=entries.filter(e=>!q||e.name.toLowerCase().includes(q));
+  shown=entries.filter(e=>!query||e.name.toLowerCase().includes(query));
+  const dir=sortAsc?1:-1;
   shown.sort((a,b)=>{
     if(a.isDir!==b.isDir)return a.isDir?-1:1;
     let r=0;
-    if(sortKey==='name')r=a.name.localeCompare(b.name,I18N.LOCALES[lang],{numeric:true});
-    else if(sortKey==='mtime')r=a.mtime-b.mtime;
+    if(sortKey==='name')r=a.name.localeCompare(b.name);
+    else if(sortKey==='date')r=a.mtime-b.mtime;
     else if(sortKey==='size')r=a.size-b.size;
-    else r=(a.ext||'').localeCompare(b.ext||'')||a.name.localeCompare(b.name,I18N.LOCALES[lang]);
-    return sortAsc?r:-r;
+    else r=(a.ext||'').localeCompare(b.ext||'');
+    return r*dir;
   });
 }
-function render(){
-  applySortFilter();
-  const v=$('view');v.className=viewMode;
-  $('colhead').style.display=viewMode==='details'?'grid':'none';
-  const big=viewMode==='grid';
-  v.innerHTML='<div id="rubber"></div>'+(shown.length?shown.map(e=>`
-    <div class="item ${selected.has(e.path)?'sel':''} ${clip&&clip.mode==='cut'&&clip.paths.includes(e.path)?'cut':''}" data-p="${esc(e.path)}" draggable="true" title="${esc(e.name)}">
-      ${viewMode==='grid'
-        ?`${icon(e,true)}<div class="name">${esc(e.name)}</div>`
-        :`<div class="namecell">${icon(e,false)}<span class="name">${esc(e.name)}</span></div>
-          <span class="meta">${fmtDate(e.mtime)}</span>
-          <span class="meta">${e.isDir?t('folderType'):(e.ext?t('fileType',{ext:e.ext.toUpperCase()}):t('file'))}</span>
-          <span class="meta">${e.isDir?'':fmtSize(e.size)}</span>`}
-    </div>`).join(''):`<div class="empty">${t('empty')}</div>`);
-  v.querySelectorAll('.item').forEach(el=>bindItem(el));
-  updateStatus();updateCmd();
-}
-function updateStatus(){
-  $('stCount').textContent=t('items',{n:shown.length});
-  const sel=shown.filter(e=>selected.has(e.path));
-  $('stSel').textContent=sel.length?t('selected',{n:sel.length})+(sel.some(e=>!e.isDir)?' · '+fmtSize(sel.reduce((a,e)=>a+e.size,0)):''):'';
-}
-function updateCmd(){
-  const has=selected.size>0;
-  $('cut').disabled=$('copy').disabled=$('del').disabled=!has;
-  $('rename').disabled=selected.size!==1;
-  $('paste').disabled=!clip;
-}
-function refresh(){return navigate(cwd,false)}
-function entryOf(p){return shown.find(e=>e.path===p)}
-function selectOnly(p){selected=new Set(p?[p]:[]);anchor=p;render()}
-function bindItem(el){
-  const p=el.dataset.p;
-  el.addEventListener('click',e=>{
-    if(e.ctrlKey||e.metaKey){selected.has(p)?selected.delete(p):selected.add(p);anchor=p;render()}
-    else if(e.shiftKey&&anchor){
-      const i=shown.findIndex(x=>x.path===anchor),j=shown.findIndex(x=>x.path===p);
-      selected=new Set(shown.slice(Math.min(i,j),Math.max(i,j)+1).map(x=>x.path));render();
-    }else selectOnly(p);
-  });
-  el.addEventListener('dblclick',()=>openEntry(entryOf(p)));
-  el.addEventListener('contextmenu',e=>{
-    e.preventDefault();e.stopPropagation();
-    if(!selected.has(p))selectOnly(p);
-    showMenu(e.clientX,e.clientY,itemMenu(entryOf(p)));
-  });
-  el.addEventListener('dragstart',e=>{
-    if(!selected.has(p))selectOnly(p);
-    e.dataTransfer.setData('text/muse-paths',JSON.stringify([...selected]));
-    e.dataTransfer.effectAllowed='copyMove';
-  });
-  const en=entryOf(p);
-  if(en&&en.isDir){
-    el.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect=(e.ctrlKey||e.metaKey)?'copy':'move';el.style.outline='2px solid var(--accent)'});
-    el.addEventListener('dragleave',()=>el.style.outline='');
-    el.addEventListener('drop',async e=>{
-      e.preventDefault();e.stopPropagation();el.style.outline='';
-      await dropInto(e,p);
-    });
+function renderAll(){renderSide();renderAddr();renderCmd();renderItems();renderDetails();renderStatus()}
+function renderSide(){
+  const s=$('side');let h='';
+  h+='<h4>'+esc(t('museDrive'))+'</h4>';
+  h+='<div class="item'+(source==='muse'&&!inTrash()?' on':'')+'" data-go="muse">☁️ '+esc(t('museDrive'))+(museConnected?'':' · '+esc(t('notConnected')))+'</div>';
+  if(museData)h+='<div class="quota">'+esc(t('storageUsed',{used:fmtSize(museData.usageBytes),total:fmtSize(museData.quotaBytes)}))+'</div>';
+  if(source==='muse')h+='<div class="item'+(inTrash()?' on':'')+'" data-trash="muse">🗑️ '+esc(t('trashBin'))+'</div>';
+  h+='<h4>'+esc(t('googleDrive'))+'</h4>';
+  h+='<div class="item'+(source==='google'&&!inTrash()?' on':'')+'" data-go="google">☁️ '+esc(t('googleDrive'))+(googleConnected?'':' · '+esc(t('notConnected')))+'</div>';
+  if(googleAbout&&googleAbout.total)h+='<div class="quota">'+esc(t('storageUsed',{used:fmtSize(googleAbout.used),total:fmtSize(googleAbout.total)}))+'</div>';
+  if(source==='google')h+='<div class="item'+(inTrash()?' on':'')+'" data-trash="google">🗑️ '+esc(t('trashBin'))+'</div>';
+  h+='<h4>'+esc(t('quickAccess'))+'</h4>';
+  if(localPaths){
+    const qa=[['desktop','🖥️'],['documents','📄'],['downloads','⬇️'],['pictures','🖼️'],['music','🎵'],['videos','🎬']];
+    for(const[k,ic]of qa)h+='<div class="item'+(source==='local'&&cur()&&cur().id===localPaths[k]?' on':'')+'" data-local="'+esc(localPaths[k])+'" data-name="'+esc(t(k))+'">'+ic+' '+esc(t(k))+'</div>';
   }
+  h+='<h4>'+esc(t('thisPC'))+'</h4>';
+  for(const d of localDrives)h+='<div class="item" data-local="'+esc(d.path)+'" data-name="'+esc(d.name)+'">💾 '+esc(d.name)+'</div>';
+  s.innerHTML=h;
+  s.querySelectorAll('[data-go]').forEach(el=>el.onclick=()=>{
+    const src=el.dataset.go;
+    if(src==='muse'&&!museConnected)return openSettings();
+    if(src==='google'&&!googleConnected)return openSettings();
+    openRoot(src);
+  });
+  s.querySelectorAll('[data-trash]').forEach(el=>el.onclick=()=>{
+    const src=el.dataset.trash;
+    go(src,[{id:src==='muse'?null:'root',name:t(src==='muse'?'museDrive':'googleDrive')},{id:'__trash__',name:t('trashBin')}]);
+  });
+  s.querySelectorAll('[data-local]').forEach(el=>el.onclick=()=>go('local',[{id:el.dataset.local,name:el.dataset.name}]));
 }
-function isSelfOrInside(src,dest){
-  const norm=x=>x.replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
-  const a=norm(src),b=norm(dest);
-  return b===a||b.startsWith(a+'/');
+function renderAddr(){
+  $('addr').innerHTML=stack.map((c,i)=>'<span data-i="'+i+'">'+esc(c.name)+'</span>').join('<span>›</span>');
+  $('addr').querySelectorAll('span[data-i]').forEach(el=>el.onclick=()=>go(source,stack.slice(0,+el.dataset.i+1)));
+  $('backBtn').disabled=histIdx<=0;$('fwdBtn').disabled=histIdx>=history.length-1;
+  $('upBtn').disabled=stack.length<=1;
+  $('search').placeholder=t('searchPh');
 }
-async function dropInto(e,destDir){
-  const ps=dragPaths(e).filter(x=>!isSelfOrInside(x,destDir));
-  if(!ps.length)return;
-  if(e.ctrlKey||e.metaKey)await api.paste(ps,destDir,'copy');
-  else await api.moveTo(ps,destDir);
-  refresh();
+function cmdBtn(label,fn,dis){return '<button data-cmd="'+label+'" '+(dis?'disabled':'')+'>'+esc(t(label))+'</button>'}
+function renderCmd(){
+  const n=selected.size,one=n===1;
+  $('cmd').innerHTML=
+    cmdBtn('newFolder','',inTrash())+cmdBtn('upload','',source==='local'||inTrash())+'<div class="sep"></div>'+
+    cmdBtn('cut','',!n||inTrash())+cmdBtn('copy','',!n)+cmdBtn('paste','',!clip||inTrash())+
+    cmdBtn('rename','',!one||inTrash())+cmdBtn('del','',!n)+
+    (inTrash()?cmdBtn('restore','',!n):'')+cmdBtn('download','',!n||source==='local')+
+    '<div class="sp"></div>'+
+    '<button data-cmd="sort">'+esc(t('sort'))+': '+esc(t('sort'+sortKey[0].toUpperCase()+sortKey.slice(1)))+(sortAsc?' ↑':' ↓')+'</button>'+
+    '<button data-cmd="view">'+esc(t('view'))+': '+esc(t('view'+viewMode[0].toUpperCase()+viewMode.slice(1)))+'</button>'+
+    '<button data-cmd="settings">⚙️ '+esc(t('settings'))+'</button>';
+  const acts={newFolder:doNewFolder,upload:doUpload,cut:doCut,copy:doCopy,paste:doPaste,rename:startRename,
+    del:()=>doDelete(false),restore:doRestore,download:doDownload,settings:openSettings,
+    sort:e=>showMenu(e.clientX,e.clientY,['name','date','size','type'].map(k=>({label:t('sort'+k[0].toUpperCase()+k.slice(1)),fn:()=>{if(sortKey===k)sortAsc=!sortAsc;else{sortKey=k;sortAsc=true}renderAll()}}))),
+    view:e=>showMenu(e.clientX,e.clientY,['grid','list','details'].map(k=>({label:t('view'+k[0].toUpperCase()+k.slice(1)),fn:()=>{viewMode=k;localStorage.setItem('view',k);renderAll()}})))};
+  $('cmd').querySelectorAll('button').forEach(b=>b.onclick=e=>acts[b.dataset.cmd]&&acts[b.dataset.cmd](e));
 }
-function dragPaths(e){
-  const raw=e.dataTransfer.getData('text/muse-paths');
-  if(raw)return JSON.parse(raw);
-  return [...e.dataTransfer.files].map(f=>api.filePath(f)).filter(Boolean);
+function renderItems(){
+  applySortFilter();
+  const box=$('items');box.className=viewMode;
+  $('head').style.display=viewMode==='details'?'flex':'none';
+  $('head').innerHTML='<span style="flex:1;padding-left:30px">'+esc(t('colName'))+'</span><span class="c2" style="width:170px">'+esc(t('colDate'))+'</span><span style="width:110px">'+esc(t('colType'))+'</span><span style="width:90px;text-align:right">'+esc(t('colSize'))+'</span>';
+  if(!shown.length){box.innerHTML='<div id="empty">📂<br>'+esc(t('empty'))+'</div>';return}
+  box.innerHTML=shown.map(e=>{
+    const cls='entry'+(selected.has(e.id)?' sel':'')+(clip&&clip.mode==='cut'&&clip.source===source&&clip.ids.includes(e.id)?' cut':'');
+    if(viewMode==='details')
+      return '<div class="'+cls+'" data-id="'+esc(e.id)+'" draggable="true"><span class="ic">'+icon(e)+'</span><span class="nm">'+esc(e.name)+(e.starred?' ⭐':'')+'</span><span class="c2">'+fmtDate(e.mtime)+'</span><span class="c3">'+esc(e.isDir?t('folderType'):t('fileType',{ext:(e.ext||'').toUpperCase()}))+'</span><span class="c4">'+(e.isDir?'':fmtSize(e.size))+'</span></div>';
+    if(viewMode==='list')
+      return '<div class="'+cls+'" data-id="'+esc(e.id)+'" draggable="true"><span class="ic">'+icon(e)+'</span><span class="nm">'+esc(e.name)+(e.starred?' ⭐':'')+'</span></div>';
+    return '<div class="'+cls+'" data-id="'+esc(e.id)+'" draggable="true"><div class="ic">'+icon(e)+'</div><div class="nm">'+esc(e.name)+(e.starred?' ⭐':'')+'</div></div>';
+  }).join('');
+  box.querySelectorAll('.entry').forEach(bindItem);
 }
-async function openEntry(e){
-  if(!e)return;
-  if(e.isDir)navigate(e.path);
-  else{const err=await api.open(e.path);if(err)alert(t('openFail',{msg:err}))}
+function renderDetails(){
+  const d=$('details'),sel=selEntries();
+  if(sel.length!==1){d.innerHTML='<div class="big">📁</div><h3>'+esc(cur()?cur().name:'')+'</h3><p>'+esc(t('items',{n:shown.length}))+'</p><p>'+esc(t('helpShortcuts'))+'</p>';return}
+  const e=sel[0];
+  d.innerHTML='<div class="big">'+icon(e)+'</div><h3>'+esc(e.name)+'</h3><table>'+
+    '<tr><td>'+esc(t('colType'))+'</td><td>'+esc(e.isDir?t('folderType'):t('fileType',{ext:(e.ext||'').toUpperCase()}))+'</td></tr>'+
+    (e.isDir?'':'<tr><td>'+esc(t('colSize'))+'</td><td>'+fmtSize(e.size)+'</td></tr>')+
+    '<tr><td>'+esc(t('colDate'))+'</td><td>'+fmtDate(e.mtime)+'</td></tr></table>';
+}
+function renderStatus(){
+  $('status').innerHTML='<span>'+esc(t('items',{n:shown.length}))+'</span>'+
+    (selected.size?'<span>'+esc(t('selected',{n:selected.size}))+'</span>':'')+
+    '<span style="flex:1"></span><span>'+esc(source==='muse'?t('museDrive'):source==='google'?t('googleDrive'):t('thisPC'))+'</span>';
+}
+
+// ---------- Selection, menus, drag ----------
+function entryById(id){return shown.find(e=>e.id===id)}
+function selectOnly(id){selected=new Set(id?[id]:[]);anchor=id;renderItems();renderCmd();renderDetails();renderStatus()}
+function bindItem(el){
+  const id=el.dataset.id;
+  el.addEventListener('click',ev=>{
+    ev.stopPropagation();
+    if(ev.ctrlKey||ev.metaKey){selected.has(id)?selected.delete(id):selected.add(id);anchor=id}
+    else if(ev.shiftKey&&anchor){
+      const a=shown.findIndex(e=>e.id===anchor),b=shown.findIndex(e=>e.id===id);
+      selected=new Set(shown.slice(Math.min(a,b),Math.max(a,b)+1).map(e=>e.id));
+    }else{selected=new Set([id]);anchor=id}
+    renderItems();renderCmd();renderDetails();renderStatus();
+  });
+  el.addEventListener('dblclick',()=>openEntry(entryById(id)));
+  el.addEventListener('contextmenu',ev=>{ev.preventDefault();ev.stopPropagation();
+    if(!selected.has(id))selectOnly(id);
+    showMenu(ev.clientX,ev.clientY,itemMenu(entryById(id)))});
+  el.addEventListener('dragstart',ev=>{
+    if(!selected.has(id))selectOnly(id);
+    ev.dataTransfer.setData('text/musedrive',JSON.stringify({source,ids:[...selected]}));
+    ev.dataTransfer.effectAllowed='copyMove';
+  });
+  const e=entryById(id);
+  if(e&&e.isDir&&!inTrash()){
+    el.addEventListener('dragover',ev=>{ev.preventDefault();el.style.outline='2px solid var(--accent)'});
+    el.addEventListener('dragleave',()=>el.style.outline='');
+    el.addEventListener('drop',async ev=>{ev.preventDefault();ev.stopPropagation();el.style.outline='';await dropInto(ev,e)});
+  }
 }
 function showMenu(x,y,items){
   const m=$('menu');
-  m.innerHTML=items.map((it,i)=>it==='-'?'<hr>':
-    `<div class="${it.dis?'dis':''}" data-i="${i}"><span>${esc(it.label)}</span><span class="key">${esc(it.key||'')}</span></div>`).join('');
+  m.innerHTML=items.map((it,i)=>'<button data-i="'+i+'" '+(it.disabled?'disabled':'')+'>'+esc(it.label)+'</button>').join('');
   m.style.display='block';
-  m.style.left=Math.min(x,innerWidth-m.offsetWidth-8)+'px';
-  m.style.top=Math.min(y,innerHeight-m.offsetHeight-8)+'px';
-  m.querySelectorAll('div[data-i]').forEach(d=>d.onclick=()=>{m.style.display='none';items[+d.dataset.i].fn()});
+  m.style.left=Math.min(x,innerWidth-220)+'px';m.style.top=Math.min(y,innerHeight-items.length*38-10)+'px';
+  m.querySelectorAll('button').forEach(b=>b.onclick=()=>{m.style.display='none';items[+b.dataset.i].fn()});
 }
 document.addEventListener('click',()=>$('menu').style.display='none');
-function itemMenu(e){return[
-  {label:t('open'),key:'Enter',fn:()=>openEntry(e)},
-  {label:t('showInFolder'),fn:()=>api.showInFolder(e.path)},'-',
-  {label:t('cut'),key:'Ctrl+X',fn:doCut},
-  {label:t('copy'),key:'Ctrl+C',fn:doCopy},
-  {label:t('paste'),key:'Ctrl+V',dis:!clip,fn:doPaste},'-',
-  {label:t('rename'),key:'F2',dis:selected.size!==1,fn:startRename},
-  {label:t('trash'),key:'Delete',fn:doTrash},
-  {label:t('deleteForever'),key:'Shift+D',fn:doDeleteForever}
-]}
-function bgMenu(){return[
-  {label:t('newFolder'),key:'Ctrl+Shift+N',fn:doNewFolder},
-  {label:t('newText'),fn:doNewText},
-  {label:t('paste'),key:'Ctrl+V',dis:!clip,fn:doPaste},'-',
-  {label:t('refresh'),key:'F5',fn:refresh},
-  {label:t('selectAll'),key:'Ctrl+A',fn:()=>{selected=new Set(shown.map(e=>e.path));render()}}
-]}
-$('view').addEventListener('contextmenu',e=>{e.preventDefault();showMenu(e.clientX,e.clientY,bgMenu())});
-$('view').addEventListener('dragover',e=>{
-  e.preventDefault();
-  e.dataTransfer.dropEffect=(e.ctrlKey||e.metaKey||e.dataTransfer.files.length)?'copy':'move';
-});
-$('view').addEventListener('drop',async e=>{
-  e.preventDefault();
-  if(e.dataTransfer.files.length){
-    const ps=dragPaths(e);
-    if(ps.length){await api.paste(ps,cwd,'copy');refresh()}
-  }else if(e.ctrlKey||e.metaKey){
-    await dropInto(e,cwd); // Ctrl+drag onto empty space duplicates in this folder
-  }
-});
-// 러버밴드 범위 선택 (가장자리 자동 스크롤 포함)
-let dragStart=null,rbTimer=null;
-function contentPoint(v,clientX,clientY){
-  const r=v.getBoundingClientRect();
-  return {x:clientX-r.left+v.scrollLeft,y:clientY-r.top+v.scrollTop};
+function itemMenu(e){
+  const items=[{label:t('open'),fn:()=>openEntry(e)}];
+  if(!e.isDir)items.push({label:t('preview'),fn:()=>preview(e)});
+  if(source!=='local'&&!e.isDir)items.push({label:t('download'),fn:doDownload});
+  if(source==='local')items.push({label:t('showInFolder'),fn:()=>api.showInFolder(e.path)});
+  if(!inTrash()){
+    items.push({label:t('cut'),fn:doCut},{label:t('copy'),fn:doCopy},
+      {label:t('rename'),fn:startRename,disabled:selected.size!==1});
+  }else items.push({label:t('restore'),fn:doRestore});
+  items.push({label:inTrash()?t('deleteForever'):t('trash'),fn:()=>doDelete(false)});
+  if(!inTrash())items.push({label:t('deleteForever'),fn:()=>doDelete(true)});
+  return items;
 }
-function updateRubber(clientX,clientY){
-  if(!dragStart)return;
-  const v=$('view'),rb=$('rubber');if(!rb)return;
-  dragStart.clientX=clientX;dragStart.clientY=clientY;
-  const cur=contentPoint(v,clientX,clientY);
-  const x1=Math.min(dragStart.x,cur.x),x2=Math.max(dragStart.x,cur.x);
-  const y1=Math.min(dragStart.y,cur.y),y2=Math.max(dragStart.y,cur.y);
-  if(x2-x1>4||y2-y1>4)dragStart.moved=true;
-  rb.style.display='block';
-  rb.style.left=x1+'px';rb.style.top=y1+'px';
-  rb.style.width=(x2-x1)+'px';rb.style.height=(y2-y1)+'px';
-  selected=new Set(dragStart.base);
-  const r=v.getBoundingClientRect();
-  v.querySelectorAll('.item').forEach(el=>{
-    const b=el.getBoundingClientRect();
-    const left=b.left-r.left+v.scrollLeft,right=b.right-r.left+v.scrollLeft;
-    const top=b.top-r.top+v.scrollTop,bottom=b.bottom-r.top+v.scrollTop;
-    if(right>x1&&left<x2&&bottom>y1&&top<y2)selected.add(el.dataset.p);
+$('view').addEventListener('contextmenu',ev=>{
+  if(ev.target.closest('.entry'))return;
+  ev.preventDefault();
+  showMenu(ev.clientX,ev.clientY,[
+    {label:t('newFolder'),fn:doNewFolder,disabled:inTrash()},
+    ...(source==='local'?[{label:t('newText'),fn:doNewText}]:[{label:t('upload'),fn:doUpload,disabled:inTrash()}]),
+    {label:t('paste'),fn:doPaste,disabled:!clip||inTrash()},
+    {label:t('selectAll'),fn:()=>{selected=new Set(shown.map(e=>e.id));renderItems();renderCmd();renderStatus()}},
+    {label:t('refresh'),fn:refresh}]);
+});
+$('view').addEventListener('click',ev=>{if(!ev.target.closest('.entry'))selectOnly(null)});
+$('view').addEventListener('dragover',ev=>ev.preventDefault());
+$('view').addEventListener('drop',async ev=>{ev.preventDefault();await dropInto(ev,null)});
+async function dropInto(ev,destEntry){
+  try{
+    const files=[...ev.dataTransfer.files];
+    if(files.length){
+      const paths=files.map(f=>api.filePath(f)).filter(Boolean);
+      if(source==='local')await api.paste(paths,destEntry?destEntry.path:cur().id,'copy');
+      else if(source==='google')await api.googleUpload(paths,destEntry?destEntry.id:cur().id);
+      else await api.museUpload(paths,destEntry?destEntry.rawId:cur().id);
+      return refresh();
+    }
+    const raw=ev.dataTransfer.getData('text/musedrive');
+    if(!raw)return;
+    const drag=JSON.parse(raw);
+    if(drag.source!==source||!destEntry)return;
+    await moveIds(drag.ids,destEntry);
+    refresh();
+  }catch(err){toast(err.message||String(err))}
+}
+async function moveIds(ids,destEntry){
+  const list=entries.filter(e=>ids.includes(e.id));
+  if(source==='local')return api.moveTo(list.map(e=>e.path),destEntry.path);
+  if(source==='google')return api.googleMove(list.map(e=>e.id),destEntry.id);
+  for(const e of list){
+    if(e.isDir)await api.museAction('moveFolder',{id:e.rawId,parentId:destEntry.rawId});
+    else await api.museAction('moveFile',{id:e.rawId,folderId:destEntry.rawId});
+  }
+}
+// Rubber-band selection
+let rubber=null;
+$('view').addEventListener('pointerdown',ev=>{
+  if(ev.button!==0||ev.target.closest('.entry'))return;
+  const v=$('view'),r=v.getBoundingClientRect();
+  rubber={x0:ev.clientX-r.left+v.scrollLeft,y0:ev.clientY-r.top+v.scrollTop,add:ev.ctrlKey||ev.metaKey,
+    base:new Set(selected)};
+});
+document.addEventListener('pointermove',ev=>{
+  if(!rubber)return;
+  const v=$('view'),r=v.getBoundingClientRect();
+  const x=ev.clientX-r.left+v.scrollLeft,y=ev.clientY-r.top+v.scrollTop;
+  const box=$('rubber');
+  box.style.display='block';
+  box.style.left=Math.min(rubber.x0,x)+'px';box.style.top=Math.min(rubber.y0,y)+'px';
+  box.style.width=Math.abs(x-rubber.x0)+'px';box.style.height=Math.abs(y-rubber.y0)+'px';
+  const x1=Math.min(rubber.x0,x),x2=Math.max(rubber.x0,x),y1=Math.min(rubber.y0,y),y2=Math.max(rubber.y0,y);
+  selected=new Set(rubber.add?rubber.base:[]);
+  document.querySelectorAll('.entry').forEach(el=>{
+    const er=el.getBoundingClientRect();
+    const ex1=er.left-r.left+v.scrollLeft,ey1=er.top-r.top+v.scrollTop;
+    if(ex1<x2&&ex1+er.width>x1&&ey1<y2&&ey1+er.height>y1)selected.add(el.dataset.id);
   });
-  v.querySelectorAll('.item').forEach(el=>el.classList.toggle('sel',selected.has(el.dataset.p)));
-  updateStatus();updateCmd();
-}
-function rbAutoScroll(){
-  if(!dragStart)return;
-  const v=$('view'),r=v.getBoundingClientRect(),EDGE=40,MAX=22;
-  const dx=dragStart.clientX<r.left+EDGE?-Math.ceil((r.left+EDGE-dragStart.clientX)/EDGE*MAX)
-    :dragStart.clientX>r.right-EDGE?Math.ceil((dragStart.clientX-(r.right-EDGE))/EDGE*MAX):0;
-  const dy=dragStart.clientY<r.top+EDGE?-Math.ceil((r.top+EDGE-dragStart.clientY)/EDGE*MAX)
-    :dragStart.clientY>r.bottom-EDGE?Math.ceil((dragStart.clientY-(r.bottom-EDGE))/EDGE*MAX):0;
-  if(dx||dy){
-    const beforeX=v.scrollLeft,beforeY=v.scrollTop;
-    v.scrollLeft+=dx;v.scrollTop+=dy;
-    if(v.scrollLeft!==beforeX||v.scrollTop!==beforeY)
-      updateRubber(dragStart.clientX,dragStart.clientY);
-  }
-}
-$('view').addEventListener('pointerdown',e=>{
-  if(e.button!==0||e.pointerType==='touch'||e.target.closest('.item'))return;
-  const v=$('view'),pt=contentPoint(v,e.clientX,e.clientY);
-  dragStart={x:pt.x,y:pt.y,clientX:e.clientX,clientY:e.clientY,
-    base:(e.ctrlKey||e.metaKey)?new Set(selected):new Set(),moved:false};
-  if(!e.ctrlKey&&!e.metaKey){selected.clear();render()}
-  clearInterval(rbTimer);rbTimer=setInterval(rbAutoScroll,16);
+  renderItems();renderCmd();renderStatus();
 });
-document.addEventListener('pointermove',e=>updateRubber(e.clientX,e.clientY));
-function endRubber(){
-  dragStart=null;clearInterval(rbTimer);rbTimer=null;
-  const rb=$('rubber');if(rb)rb.style.display='none';
-}
-document.addEventListener('pointerup',endRubber);
-document.addEventListener('pointercancel',endRubber);
-// 명령
-async function doNewFolder(){const p=await api.mkdir(cwd);await refresh();selectOnly(p);startRename()}
-async function doNewText(){const p=await api.newText(cwd);await refresh();selectOnly(p);startRename()}
-function doCut(){if(selected.size){clip={paths:[...selected],mode:'cut'};render()}}
-function doCopy(){if(selected.size){clip={paths:[...selected],mode:'copy'};render()}}
-async function doPaste(){if(!clip)return;await api.paste(clip.paths,cwd,clip.mode);if(clip.mode==='cut')clip=null;refresh()}
-async function doTrash(){if(selected.size){await api.trash([...selected]);refresh()}}
-async function doDeleteForever(){if(selected.size&&await api.deleteForever([...selected]))refresh()}
+document.addEventListener('pointerup',()=>{rubber=null;$('rubber').style.display='none'});
+
+// ---------- Operations ----------
+async function guard(fn){try{await fn()}catch(e){toast(e.message||String(e))}}
+const doNewFolder=()=>guard(async()=>{
+  if(source==='local')await api.mkdir(cur().id);
+  else if(source==='google')await api.googleMkdir(cur().id);
+  else await api.museAction('createFolder',{name:t('newFolderName'),parentId:cur().id});
+  refresh();
+});
+const doNewText=()=>guard(async()=>{await api.newText(cur().id);refresh()});
+const doUpload=()=>guard(async()=>{
+  const paths=await api.pickFiles();
+  if(!paths.length)return;
+  if(source==='google')await api.googleUpload(paths,cur().id);
+  else if(source==='muse')await api.museUpload(paths,cur().id);
+  refresh();
+});
+function doCut(){if(selected.size){clip={source,ids:[...selected],mode:'cut'};renderItems()}}
+function doCopy(){if(selected.size){clip={source,ids:[...selected],mode:'copy'};renderItems()}}
+const doPaste=()=>guard(async()=>{
+  if(!clip||clip.source!==source)return;
+  const list=entries.filter(e=>clip.ids.includes(e.id));
+  if(source==='local')await api.paste(list.map(e=>e.path),cur().id,clip.mode);
+  else if(source==='google'){
+    if(clip.mode==='cut')await api.googleMove(list.map(e=>e.id),cur().id);
+    else await api.googleCopy(list.filter(e=>!e.isDir).map(e=>e.id),cur().id);
+  }else{
+    for(const e of list){
+      if(clip.mode==='cut'){
+        if(e.isDir)await api.museAction('moveFolder',{id:e.rawId,parentId:cur().id});
+        else await api.museAction('moveFile',{id:e.rawId,folderId:cur().id});
+      }else if(!e.isDir)await api.museAction('duplicateFile',{id:e.rawId,folderId:cur().id});
+    }
+  }
+  if(clip.mode==='cut')clip=null;
+  refresh();
+});
+const doDelete=forever=>guard(async()=>{
+  const list=selEntries();if(!list.length)return;
+  const permanent=forever||inTrash();
+  if(permanent&&!await api.confirm(t('deleteMsg',{n:list.length}),t('deleteDetail')))return;
+  if(source==='local'){
+    if(permanent)await api.deleteForever(list.map(e=>e.path));
+    else await api.trash(list.map(e=>e.path));
+  }else if(source==='google'){
+    if(permanent)await api.googleDelete(list.map(e=>e.id));
+    else await api.googleTrash(list.map(e=>e.id),true);
+  }else{
+    for(const e of list){
+      if(permanent)await api.museAction(e.isDir?'deleteFolderForever':'deleteFileForever',{id:e.rawId});
+      else await api.museAction(e.isDir?'trashFolder':'trashFile',{id:e.rawId});
+    }
+  }
+  selected.clear();refresh();
+});
+const doRestore=()=>guard(async()=>{
+  const list=selEntries();
+  if(source==='google')await api.googleTrash(list.map(e=>e.id),false);
+  else if(source==='muse')for(const e of list)
+    await api.museAction(e.isDir?'restoreFolder':'restoreFile',{id:e.rawId});
+  selected.clear();refresh();
+});
+const doDownload=()=>guard(async()=>{
+  for(const e of selEntries().filter(x=>!x.isDir)){
+    if(source==='google')await api.googleDownload(e.id,e.name,e.mime);
+    else if(source==='muse')await api.museDownload(e.name,e.url);
+  }
+});
 function startRename(){
-  if(selected.size!==1)return;
-  const p=[...selected][0],el=document.querySelector(`.item[data-p="${CSS.escape(p)}"]`);
+  const list=selEntries();if(list.length!==1)return;
+  const e=list[0],el=document.querySelector('.entry[data-id="'+CSS.escape(e.id)+'"] .nm');
   if(!el)return;
-  const nameEl=el.querySelector('.name'),old=nameEl.textContent;
-  const input=document.createElement('input');
-  input.className='rename-input';input.value=old;
-  nameEl.replaceWith(input);input.focus();
-  const dot=old.lastIndexOf('.');
-  input.setSelectionRange(0,dot>0?dot:old.length);
+  const old=el.innerHTML;
+  el.innerHTML='<input class="renameInput" value="'+esc(e.name)+'">';
+  const input=el.querySelector('input');input.focus();input.select();
   let done=false;
   const finish=async ok=>{
     if(done)return;done=true;
-    const v=input.value.trim();
-    if(ok&&v&&v!==old){
-      try{const np=await api.rename(p,v);await refresh();selectOnly(np);return}
-      catch(err){alert(err.message)}
-    }
-    refresh();
+    const name=input.value.trim();
+    if(!ok||!name||name===e.name){el.innerHTML=old;return}
+    await guard(async()=>{
+      if(source==='local')await api.rename(e.path,name);
+      else if(source==='google')await api.googleRename(e.id,name);
+      else await api.museAction(e.isDir?'renameFolder':'renameFile',{id:e.rawId,name});
+      refresh();
+    });
   };
-  input.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')finish(true);if(e.key==='Escape')finish(false)};
-  input.onblur=()=>finish(true);
-  input.onclick=e=>e.stopPropagation();
-  input.ondblclick=e=>e.stopPropagation();
+  input.addEventListener('keydown',ev=>{
+    ev.stopPropagation();
+    if(ev.key==='Enter')finish(true);
+    if(ev.key==='Escape')finish(false);
+  });
+  input.addEventListener('blur',()=>finish(true));
+  input.addEventListener('click',ev=>ev.stopPropagation());
 }
-$('newFolder').onclick=doNewFolder;$('newText').onclick=doNewText;
-$('cut').onclick=doCut;$('copy').onclick=doCopy;$('paste').onclick=doPaste;
-$('rename').onclick=startRename;$('del').onclick=doTrash;
-$('refresh').onclick=refresh;
-$('back').onclick=()=>{if(hIdx>0){hIdx--;navigate(history[hIdx],false)}};
-$('fwd').onclick=()=>{if(hIdx<history.length-1){hIdx++;navigate(history[hIdx],false)}};
-$('up').onclick=()=>{const parts=cwd.replace(/[\\/]+$/,'').split(/[\\/]/);parts.pop();let up=parts.join('\\');if(/^[A-Za-z]:$/.test(up))up+='\\';if(up)navigate(up)};
-$('search').oninput=render;
-$('sortBtn').onclick=()=>{
-  const i=SORTS.findIndex(s=>s[0]===sortKey);
-  const next=SORTS[(i+1)%SORTS.length];sortKey=next[0];sortAsc=true;
-  updateSortViewBtns();render();
-};
-$('viewBtn').onclick=()=>{
-  const i=VIEWS.findIndex(v=>v[0]===viewMode);
-  const next=VIEWS[(i+1)%VIEWS.length];viewMode=next[0];
-  updateSortViewBtns();render();
-};
-document.querySelectorAll('#colhead span').forEach(s=>s.onclick=()=>{
-  if(sortKey===s.dataset.sort)sortAsc=!sortAsc;else{sortKey=s.dataset.sort;sortAsc=true}
-  updateSortViewBtns();render();
+document.addEventListener('keydown',ev=>{
+  if(/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
+  const k=ev.key;
+  if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='a'){ev.preventDefault();selected=new Set(shown.map(e=>e.id));renderItems();renderCmd();renderStatus()}
+  else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='c')doCopy();
+  else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='x')doCut();
+  else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='v')doPaste();
+  else if(ev.shiftKey&&(k==='D'||k==='d')){ev.preventDefault();doDelete(true)}
+  else if(k==='Delete')doDelete(ev.shiftKey);
+  else if(k==='F2')startRename();
+  else if(k==='Enter'&&selected.size===1)openEntry(selEntries()[0]);
+  else if(k==='Backspace'||(ev.altKey&&k==='ArrowLeft'))$('backBtn').click();
+  else if(ev.altKey&&k==='ArrowUp')$('upBtn').click();
+  else if(k==='F5')refresh();
 });
-document.addEventListener('keydown',e=>{
-  if(document.getElementById('localPane').style.display==='none')return; // Muse Drive 탭에서는 로컬 단축키 비활성
-  const typing=/INPUT|TEXTAREA/.test(document.activeElement.tagName);
-  if(e.key==='F5'){e.preventDefault();refresh();return}
-  if(typing)return;
-  const k=e.key.toLowerCase();
-  if(e.ctrlKey&&k==='a'){e.preventDefault();selected=new Set(shown.map(x=>x.path));render()}
-  else if(e.ctrlKey&&k==='x')doCut();
-  else if(e.ctrlKey&&k==='c')doCopy();
-  else if(e.ctrlKey&&k==='v')doPaste();
-  else if(e.ctrlKey&&e.shiftKey&&k==='n'){e.preventDefault();doNewFolder()}
-  else if(e.ctrlKey&&k==='f'){e.preventDefault();$('search').focus()}
-  else if(e.key==='Delete'&&e.shiftKey)doDeleteForever();
-  else if(e.shiftKey&&k==='d')doDeleteForever();
-  else if(e.key==='Delete')doTrash();
-  else if(e.key==='F2')startRename();
-  else if(e.key==='Enter'&&selected.size===1)openEntry(entryOf([...selected][0]));
-  else if(e.key==='Escape'){selected.clear();render()}
+$('backBtn').onclick=()=>{if(histIdx>0){histIdx--;const h=history[histIdx];go(h.src,JSON.parse(JSON.stringify(h.stack)),false)}};
+$('fwdBtn').onclick=()=>{if(histIdx<history.length-1){histIdx++;const h=history[histIdx];go(h.src,JSON.parse(JSON.stringify(h.stack)),false)}};
+$('upBtn').onclick=()=>{if(stack.length>1)go(source,stack.slice(0,-1))};
+$('refreshBtn').onclick=refresh;
+$('search').addEventListener('input',e=>{query=e.target.value.trim().toLowerCase();renderItems();renderStatus()});
+
+// ---------- Settings ----------
+async function openSettings(){
+  const gs=await api.googleStatus();
+  $('settingsBox').innerHTML=
+    '<h2>⚙️ '+esc(t('settings'))+'</h2>'+
+    '<h3>☁️ '+esc(t('museDrive'))+' — '+esc(museConnected?t('connected'):t('notConnected'))+'</h3>'+
+    '<p>'+esc(t('museSetup'))+'</p><p>'+esc(t('museConnectHint'))+'</p>'+
+    '<button id="museConnectBtn">'+esc(t('connect'))+'</button>'+
+    (museConnected?'<button class="ghost" id="museDiscBtn">'+esc(t('disconnect'))+'</button>':'')+
+    '<h3>☁️ '+esc(t('googleDrive'))+' — '+esc(googleConnected?t('connected')+(googleEmail?' ('+googleEmail+')':''):t('notConnected'))+'</h3>'+
+    '<p>'+esc(t('googleSetup'))+'</p>'+
+    '<label>'+esc(t('clientId'))+'</label><input type="text" id="gClientId" placeholder="xxxx.apps.googleusercontent.com">'+
+    '<label>'+esc(t('clientSecret'))+'</label><input type="password" id="gClientSecret">'+
+    '<button id="gSaveBtn" class="ghost">'+esc(t('save'))+'</button>'+
+    '<button id="gConnectBtn">'+esc(t('connect'))+'</button>'+
+    (googleConnected?'<button class="ghost" id="gDiscBtn">'+esc(t('disconnect'))+'</button>':'')+
+    '<h3>🌐 '+esc(t('language'))+'</h3><p>'+
+    I18N.LANGS.map(l=>'<button class="ghost" data-lang="'+l+'">'+({en:'English',ko:'한국어',ja:'日本語','zh-CN':'简体中文'})[l]+'</button>').join('')+'</p>'+
+    '<p>'+esc(t('helpShortcuts'))+'</p>'+
+    '<button class="ghost" id="settingsClose">'+esc(t('close'))+'</button>';
+  $('settingsModal').style.display='flex';
+  $('settingsClose').onclick=()=>$('settingsModal').style.display='none';
+  $('museConnectBtn').onclick=()=>guard(async()=>{await api.museConnect()});
+  const md=$('museDiscBtn');if(md)md.onclick=()=>guard(async()=>{
+    await api.museDisconnect();museConnected=false;museData=null;openSettings();renderAll()});
+  $('gSaveBtn').onclick=()=>guard(async()=>{
+    await api.googleSetClient($('gClientId').value,$('gClientSecret').value);toast(t('save'))});
+  $('gConnectBtn').onclick=()=>guard(async()=>{
+    if($('gClientId').value.trim())
+      await api.googleSetClient($('gClientId').value,$('gClientSecret').value);
+    const r=await api.googleConnect();
+    googleConnected=true;googleEmail=r.email||'';
+    googleAbout=await api.googleAbout().catch(()=>null);
+    $('settingsModal').style.display='none';
+    openRoot('google');
+  });
+  const gd=$('gDiscBtn');if(gd)gd.onclick=()=>guard(async()=>{
+    await api.googleDisconnect();googleConnected=false;googleEmail='';googleAbout=null;openSettings();renderAll()});
+  $('settingsBox').querySelectorAll('[data-lang]').forEach(b=>b.onclick=()=>{
+    lang=b.dataset.lang;localStorage.setItem('lang',lang);api.setLang(lang);
+    document.documentElement.lang=lang;openSettings();renderAll();
+  });
+}
+$('settingsModal').addEventListener('click',e=>{if(e.target.id==='settingsModal')e.target.style.display='none'});
+
+// ---------- Init ----------
+api.onDownloadDone(p=>toast(t('downloadDone',{p})));
+api.onUpdateStatus(m=>toast(m));
+api.onMuseConnected(async()=>{
+  museConnected=true;
+  $('settingsModal').style.display='none';
+  toast(t('museDrive')+': '+t('connected'));
+  openRoot('muse');
 });
-function updateSortViewBtns(){
-  $('sortBtn').textContent=t('sort')+': '+t(SORTS.find(x=>x[0]===sortKey)[1]);
-  $('viewBtn').textContent=t('view')+': '+t(VIEWS.find(x=>x[0]===viewMode)[1]);
-}
-function applyLang(){
-  document.documentElement.lang=lang;
-  document.querySelectorAll('[data-i18n]').forEach(el=>el.textContent=t(el.dataset.i18n));
-  document.querySelectorAll('[data-i18n-title]').forEach(el=>el.title=t(el.dataset.i18nTitle));
-  document.querySelectorAll('[data-i18n-ph]').forEach(el=>el.placeholder=t(el.dataset.i18nPh));
-  $('noticeText').innerHTML=t('notice');
-  $('langSel').value=lang;
-  updateSortViewBtns();
-  if(api.setLang)api.setLang(lang);
-}
-$('langSel').onchange=async()=>{
-  lang=$('langSel').value;
-  localStorage.setItem('museDriveLang',lang);
-  applyLang();
-  await buildSide();
-  render();
-};
-applyLang();
 (async()=>{
-  await buildSide();
-  const p=await api.paths();
-  navigate(p.home);
+  api.setLang(lang);
+  localPaths=await api.paths();
+  localDrives=await api.drives();
+  const ms=await api.museStatus();museConnected=ms.connected;
+  const gs=await api.googleStatus();googleConnected=gs.connected;googleEmail=gs.email||'';
+  if(googleConnected)googleAbout=await api.googleAbout().catch(()=>null);
+  if(museConnected){
+    try{await openRoot('muse');return}catch(e){}
+  }
+  await go('local',[{id:localPaths.home,name:t('homeFolder')}]);
 })();
 </script>
-<script>
-(function(){
-  const $=id=>document.getElementById(id);
-  const wv=$('museWeb');
-  function showTab(web){
-    $('webPane').style.display=web?'flex':'none';
-    $('localPane').style.display=web?'none':'flex';
-    $('tabWeb').classList.toggle('on',web);
-    $('tabLocal').classList.toggle('on',!web);
-  }
-  const appMenu=$('appMenu');
-  $('appMenuBtn').onclick=e=>{ e.stopPropagation(); appMenu.classList.toggle('open'); };
-  document.addEventListener('click',e=>{ if(!appMenu.contains(e.target)) appMenu.classList.remove('open'); });
-  appMenu.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>appMenu.classList.remove('open')));
-  $('tabWeb').onclick=()=>showTab(true);
-  $('tabLocal').onclick=()=>showTab(false);
-  document.addEventListener('keydown',e=>{
-    if((e.ctrlKey||e.metaKey)&&e.key==='1'){ e.preventDefault(); showTab(true); }
-    if((e.ctrlKey||e.metaKey)&&e.key==='2'){ e.preventDefault(); showTab(false); }
-  });
-  $('wBack').onclick=()=>{ if(wv.canGoBack()) wv.goBack(); };
-  $('wFwd').onclick=()=>{ if(wv.canGoForward()) wv.goForward(); };
-  $('wReload').onclick=()=>wv.reload();
-  $('wGuide').onclick=()=>{ $('notice').style.display='block'; };
-  $('noticeClose').onclick=()=>{ $('notice').style.display='none'; localStorage.setItem('museDriveNoticeSeen','1'); };
-  if(!localStorage.getItem('museDriveNoticeSeen')) $('notice').style.display='block';
-
-  // Open Muse Drive directly instead of the Muse chat home.
-  // Start from the last Drive address we saw; otherwise load muse.ai and
-  // open Muse Drive from the sidebar spaces section automatically.
-  const ARTIFACTS_URL='https://muse.ai/artifacts';
-  const isListPath=p=>/^\/artifacts\/?$/.test(p);
-  function savedDriveUrl(){
-    try{
-      const u=new URL(localStorage.getItem('museDriveLastUrl')||'');
-      if(u.hostname==='muse.ai'&&u.pathname!=='/'&&!isListPath(u.pathname))return u.href;
-    }catch(e){}
-    return null;
-  }
-  let driveOpened=false, autoOpenRunning=false, prevPath='', redirectedFromHome=false;
-  function openDrive(){
-    driveOpened=false; autoOpenAttempts=0;
-    wv.loadURL(savedDriveUrl()||ARTIFACTS_URL);
-  }
-  $('wHome').onclick=openDrive;
-
-  // Google Drive lives inside the Muse Drive screen (left sidebar), so
-  // this shortcut just opens that screen and clicks its Google Drive entry.
-  // Everything stays in the app; no jump to the Google Drive website.
-  const CLICK_GOOGLE=`(() => new Promise(resolve => {
-    const sleep = ms => new Promise(r => setTimeout(r, ms));
-    const visible = el => { const r=el.getBoundingClientRect(); const st=getComputedStyle(el);
-      return r.width>0 && r.height>0 && st.display!=='none' && st.visibility!=='hidden'; };
-    (async () => {
-      const deadline = Date.now() + 25000;
-      while (Date.now() < deadline) {
-        const els = Array.from(document.querySelectorAll('a, button, [role="button"], [role="link"], [role="menuitem"], [tabindex], div, span, li')).filter(visible);
-        let best=null, bestLen=1e9;
-        for (const el of els) {
-          const txt=(el.innerText||el.textContent||'').trim().replace(/\s+/g,' ');
-          if (!txt.startsWith('Google Drive') || txt.length>40) continue;
-          const r=el.getBoundingClientRect();
-          if (r.left>420) continue; // sidebar entry only
-          if (txt.length<bestLen){bestLen=txt.length;best=el;}
-        }
-        if (best){ (best.closest('a,button,[role="button"],[role="link"],[role="menuitem"]')||best).click(); resolve(true); return; }
-        await sleep(500);
-      }
-      resolve(false);
-    })();
-  }))()`;
-  let pendingGoogle=false;
-  function tryGoogle(){
-    if(!pendingGoogle)return;
-    wv.executeJavaScript(CLICK_GOOGLE).then(ok=>{ if(ok)pendingGoogle=false; }).catch(()=>{});
-  }
-  $('goGoogle').onclick=()=>{
-    showTab(true);
-    pendingGoogle=true;
-    if(!driveOpened) openDrive();
-    tryGoogle();
-    setTimeout(()=>{pendingGoogle=false;},30000);
-  };
-  wv.setAttribute('src',savedDriveUrl()||ARTIFACTS_URL);
-
-  // The /artifacts list only shows files, not spaces. Muse Drive lives in
-  // the left sidebar's spaces section, so: first look for a "Muse Drive"
-  // entry in the sidebar/nav (or a link to it), and if it is not visible,
-  // open the spaces/library panel via its sidebar button and look again.
-  const FIND_AND_CLICK=`(() => new Promise(resolve => {
-    const sleep = ms => new Promise(r => setTimeout(r, ms));
-    const visible = el => {
-      if (!el) return false;
-      const r = el.getBoundingClientRect();
-      const st = getComputedStyle(el);
-      return r.width > 0 && r.height > 0 && st.display !== 'none' && st.visibility !== 'hidden';
-    };
-    const label = el => ((el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('title'))) || '').trim();
-    const text = el => (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
-    const clickables = () => Array.from(document.querySelectorAll(
-      'a, button, [role="button"], [role="link"], [role="menuitem"], [tabindex]')).filter(visible);
-    const inSidebar = el => {
-      const r = el.getBoundingClientRect();
-      return r.left < 110 || !!el.closest('nav, aside, [role="navigation"], [role="menu"], [role="dialog"]');
-    };
-    function findDrive() {
-      let best = null, bestScore = -1;
-      for (const el of clickables()) {
-        const href = el.getAttribute && (el.getAttribute('href') || '');
-        const lab = label(el), txt = text(el);
-        let score = -1;
-        if (/muse-drive/.test(href)) score = 100;
-        else if (lab === 'Muse Drive' || txt === 'Muse Drive') score = 90;
-        else if (lab.includes('Muse Drive') && lab.length < 40) score = 70;
-        else if (txt.startsWith('Muse Drive') && txt.length < 40) score = 60;
-        if (score < 0) continue;
-        if (inSidebar(el)) score += 50;
-        // Avoid chat messages / cards in the main column mentioning the name.
-        if (!inSidebar(el) && score < 100) continue;
-        if (score > bestScore) { bestScore = score; best = el; }
-      }
-      return best;
-    }
-    function findSpacesButton() {
-      const words = /^(spaces?|library|apps?|more|스페이스|라이브러리|더 보기|スペース|ライブラリ|空间|资料库)$/i;
-      let best = null, bestScore = -1;
-      for (const el of clickables()) {
-        const href = el.getAttribute && (el.getAttribute('href') || '');
-        const lab = label(el), txt = text(el);
-        let score = -1;
-        if (words.test(lab) || words.test(txt)) score = 80;
-        else if (/spaces|library|스페이스|라이브러리/i.test(lab) && lab.length < 40) score = 60;
-        else if (/\/(spaces|library)\/?$/.test(href)) score = 50;
-        if (score < 0) continue;
-        if (inSidebar(el)) score += 50;
-        if (score > bestScore) { bestScore = score; best = el; }
-      }
-      return best;
-    }
-    (async () => {
-      const deadline = Date.now() + 30000;
-      let spacesClicks = 0, lastSpacesClick = 0;
-      while (Date.now() < deadline) {
-        const drive = findDrive();
-        if (drive) { drive.click(); resolve(true); return; }
-        // Open the spaces panel at most twice, waiting between tries so a
-        // second click does not just close a panel that was still loading.
-        if (spacesClicks < 2 && Date.now() - lastSpacesClick > 6000) {
-          const btn = findSpacesButton();
-          if (btn) { btn.click(); spacesClicks++; lastSpacesClick = Date.now(); }
-        }
-        await sleep(500);
-      }
-      resolve(false);
-    })();
-  }))()`;
-
-  let autoOpenAttempts=0;
-
-  // Hide Muse web's icon rail so only the Drive screen shows.
-  // First try hiding the rail element itself (any narrow full-height
-  // column at the far left full of icon buttons, whatever tag it uses).
-  // Then measure where the Drive sidebar actually starts: if a gap is
-  // left (rail still there, or layout kept its space), the host shifts
-  // the whole webview left by that gap so the rail is cropped out.
-  // The Drive sidebar is wide (~260px) and contains drive names, so it
-  // never matches the rail test.
-  const HIDE_CHROME=`(() => {
-    const driveText = /Muse Drive \\(|Google Drive \\(|빠른 액세스|Quick access|クイック アクセス|快速访问/;
-    document.querySelectorAll('body *').forEach(el => {
-      const r = el.getBoundingClientRect();
-      if (r.left > 2 || r.width < 36 || r.width > 110) return;
-      if (r.height < innerHeight * 0.6) return;
-      const txt = (el.innerText || '');
-      if (driveText.test(txt)) return;
-      const icons = el.querySelectorAll('button, a, svg').length;
-      if (icons < 3) return;
-      el.style.setProperty('display', 'none', 'important');
-    });
-    // Where does the Drive sidebar start now?
-    let left = 0, best = 1e9;
-    document.querySelectorAll('body *').forEach(el => {
-      const txt = (el.innerText || '').trim();
-      if (!driveText.test(txt) || txt.length > 400) return;
-      const r = el.getBoundingClientRect();
-      if (r.width < 120 || r.width > 420 || r.height < innerHeight * 0.4) return;
-      if (r.left >= 0 && r.left < best) { best = r.left; left = Math.round(r.left); }
-    });
-    return left;
-  })()`;
-  function setRailOffset(px){
-    if (px > 0) {
-      wv.style.marginLeft = (-px) + 'px';
-      wv.style.width = 'calc(100% + ' + px + 'px)';
-    } else {
-      wv.style.marginLeft = '';
-      wv.style.width = '';
-    }
-  }
-  function hideChrome(){
-    if (!driveOpened) { setRailOffset(0); return; }
-    try {
-      wv.executeJavaScript(HIDE_CHROME)
-        .then(left => { if (typeof left === 'number') setRailOffset(left); })
-        .catch(()=>{});
-    } catch(e){}
-  }
-  setInterval(hideChrome, 3000);
-  function maybeAutoOpen(url){
-    let u; try{ u=new URL(url); }catch(e){ return; }
-    if(u.hostname!=='muse.ai'||driveOpened||autoOpenRunning||autoOpenAttempts>=2)return;
-    if(/login|auth|sign/i.test(u.pathname))return;
-    autoOpenAttempts++;
-    autoOpenRunning=true;
-    wv.executeJavaScript(FIND_AND_CLICK)
-      .catch(()=>{})
-      .finally(()=>{ autoOpenRunning=false; });
-  }
-  function rememberDriveUrl(url,title){
-    let u; try{ u=new URL(url); }catch(e){ return; }
-    if(u.hostname!=='muse.ai')return;
-    if(u.pathname!=='/'&&!isListPath(u.pathname)&&
-       (u.pathname.includes('muse-drive')||/^\/artifacts\/.+/.test(u.pathname)||title==='Muse Drive')){
-      localStorage.setItem('museDriveLastUrl',u.href);
-      driveOpened=true;
-    }
-  }
-  const sync=()=>{
-    try{
-      const url=wv.getURL();
-      $('wBack').disabled=!wv.canGoBack();
-      $('wFwd').disabled=!wv.canGoForward();
-      let u=null; try{ u=new URL(url); }catch(e){}
-      if(u&&u.hostname==='muse.ai'){
-        rememberDriveUrl(url,wv.getTitle());
-        // After sign-in Muse may land on the chat home; go to the list once.
-        if(!driveOpened&&!redirectedFromHome&&u.pathname==='/'&&
-           (isListPath(prevPath)||/login|auth|sign/i.test(prevPath))){
-          redirectedFromHome=true;
-          wv.loadURL(ARTIFACTS_URL);
-        }
-        prevPath=u.pathname;
-      }
-      maybeAutoOpen(url);
-    }catch(e){}
-  };
-  wv.addEventListener('did-navigate',sync);
-  wv.addEventListener('did-navigate-in-page',()=>{ sync(); hideChrome(); });
-  wv.addEventListener('dom-ready',()=>{ sync(); hideChrome(); tryGoogle(); });
-  wv.addEventListener('page-title-updated',e=>{ try{ rememberDriveUrl(wv.getURL(),e.title); }catch(err){} });
-  // External links (target=_blank / window.open) open in the default browser,
-  // except muse.ai itself which stays in the app.
-  wv.addEventListener('new-window',e=>{
-    e.preventDefault();
-    try{
-      const u=new URL(e.url);
-      if(u.hostname==='muse.ai'||u.hostname.endsWith('.muse.ai')) wv.loadURL(e.url);
-      else window.api.openExternal(e.url);
-    }catch(err){ window.api.openExternal(e.url); }
-  });
-  let toastTimer;
-  const showToast=(msg,ms)=>{ const t=$('toast'); t.textContent=msg; t.style.display='block';
-    clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.style.display='none',ms||5000); };
-  window.api.onDownloadDone(p=>showToast(t('downloadDone',{p})));
-  if(window.api.onUpdateStatus) window.api.onUpdateStatus(m=>showToast(m,8000));
-})();
-</script>
-</body>
-</html>
+</body></html>
