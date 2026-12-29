@@ -26,8 +26,8 @@
 #view{flex:1;overflow:auto;position:relative;padding:10px;outline:none}
 #items.grid{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start}
 .entry{border-radius:8px;cursor:default;user-select:none}
-#items.grid .entry{width:104px;padding:10px 4px;text-align:center}
-.entry .ic{line-height:0}.entry .ic svg{width:52px;height:52px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.18))}.entry .nm{word-break:break-all;font-size:12.5px;margin-top:4px}
+#items.grid .entry{width:var(--gs,104px);padding:10px 4px;text-align:center}
+.entry .ic{line-height:0}.entry .ic svg{width:calc(var(--gs,104px)/2);height:calc(var(--gs,104px)/2);filter:drop-shadow(0 1px 2px rgba(0,0,0,.18))}.entry .nm{word-break:break-all;font-size:12.5px;margin-top:4px}
 .entry.sel{background:var(--sel)}.entry.cut{opacity:.5}.entry.focus{box-shadow:inset 0 0 0 2px var(--accent)}
 #items.list .entry,#items.details .entry{display:flex;gap:10px;align-items:center;padding:5px 10px}
 #items.list .ic svg,#items.details .ic svg{width:22px;height:22px;vertical-align:middle}
@@ -53,6 +53,9 @@
 .modal button.ghost{background:none;color:var(--text);border:1px solid var(--border)}
 .modal p{color:var(--muted);line-height:1.55}
 #previewBox img,#previewBox video{max-width:100%}#previewBox pre{white-space:pre-wrap;word-break:break-all}
+#previewBox .phead{display:flex;align-items:center;gap:8px}#previewBox .phead h3{flex:1;margin:0;word-break:break-all}
+#previewBox .ppos{color:var(--muted);white-space:nowrap}#previewBox .pnav{margin:0;padding:6px 12px}
+#previewBox .pnav:disabled{opacity:.35;cursor:default}
 #toast{position:fixed;bottom:44px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:9px 16px;border-radius:8px;display:none;z-index:70;max-width:80vw}
 .renameInput{width:100%;font:inherit;text-align:center}
 .sic{flex:none;line-height:0}.sic svg{width:18px;height:18px}
@@ -87,6 +90,10 @@ let stack=[];
 let entries=[],shown=[],selected=new Set(),anchor=null,focusId=null,clip=null;
 let viewMode=localStorage.getItem('view')||'grid',sortKey=['name','date','size','type'].includes(localStorage.getItem('sortKey'))?localStorage.getItem('sortKey'):'name',sortAsc=localStorage.getItem('sortAsc')!=='0',query='';
 function setSort(k){if(sortKey===k)sortAsc=!sortAsc;else{sortKey=k;sortAsc=true}localStorage.setItem('sortKey',sortKey);localStorage.setItem('sortAsc',sortAsc?'1':'0');renderAll()}
+let gridSize=Math.min(168,Math.max(72,+localStorage.getItem('gridSize')||104));
+function setGridSize(px){gridSize=Math.min(168,Math.max(72,Math.round(px/8)*8));
+  localStorage.setItem('gridSize',gridSize);
+  document.documentElement.style.setProperty('--gs',gridSize+'px')}
 let history=[],histIdx=-1;
 let museData=null,googleAbout=null,localPaths=null,localDrives=[];
 let museConnected=false,googleConnected=false,googleEmail='';
@@ -187,25 +194,56 @@ async function openEntry(e){
   }
   return preview(e);
 }
+// Preview with Explorer/Photos-style stepping: previous/next buttons and
+// ArrowLeft/ArrowRight walk the files in the current folder (in the order
+// shown, folders skipped), keeping the selection in sync behind the modal.
+// A sequence number drops stale loads when stepping quickly.
+let previewId=null,previewSeq=0;
+function previewFiles(){return shown.filter(x=>!x.isDir)}
+function renderPreview(e,body){
+  const files=previewFiles(),i=files.findIndex(x=>x.id===e.id);
+  const box=$('previewBox');
+  box.innerHTML='<div class="phead"><h3>'+esc(e.name)+'</h3>'+
+    (files.length>1?'<span class="ppos">'+(i+1)+' / '+files.length+'</span>':'')+
+    '<button class="ghost pnav" id="prevBtn" '+(i<=0?'disabled':'')+' title="'+esc(t('prevFile'))+'">‹ '+esc(t('prevFile'))+'</button>'+
+    '<button class="ghost pnav" id="nextBtn" '+(i<0||i>=files.length-1?'disabled':'')+' title="'+esc(t('nextFile'))+'">'+esc(t('nextFile'))+' ›</button>'+
+    '<button class="ghost pnav" id="previewClose">'+esc(t('close'))+'</button></div>'+body;
+  $('prevBtn').onclick=()=>stepPreview(-1);
+  $('nextBtn').onclick=()=>stepPreview(1);
+  $('previewClose').onclick=closePreview;
+  $('previewModal').style.display='flex';
+}
+function closePreview(){$('previewModal').style.display='none';previewId=null;$('view').focus()}
+function stepPreview(delta){
+  const files=previewFiles(),i=files.findIndex(x=>x.id===previewId);
+  const next=files[i+delta];
+  if(!next)return;
+  selectOnly(next.id);scrollFocus();
+  preview(next);
+}
 async function preview(e){
+  previewId=e.id;
+  const seq=++previewSeq;
+  renderPreview(e,'<p>'+esc(t('preview'))+'…</p>');
   try{
     let p;
     if(source==='local')p=await api.previewLocal(e.path);
     else if(source==='google')p=await api.googlePreview(e.id,e.name,e.mime);
     else p=await api.musePreview(e.name,e.url);
-    const box=$('previewBox');
+    if(seq!==previewSeq)return;
     let body='<p>'+esc(t('noPreview'))+'</p>';
     if(p.kind==='text')body='<pre>'+esc(p.text)+'</pre>';
     else if(p.kind==='image')body='<img src="'+p.dataUrl+'">';
     else if(p.kind==='video')body='<video controls autoplay src="'+p.dataUrl+'"></video>';
     else if(p.kind==='audio')body='<audio controls autoplay src="'+p.dataUrl+'"></audio>';
     else if(p.kind==='pdf')body='<embed type="application/pdf" style="width:100%;height:65vh" src="'+p.dataUrl+'">';
-    box.innerHTML='<h3>'+esc(e.name)+'</h3>'+body+
-      '<p><button class="ghost" onclick="document.getElementById(\'previewModal\').style.display=\'none\'">'+esc(t('close'))+'</button></p>';
-    $('previewModal').style.display='flex';
-  }catch(err){toast(err.message||String(err))}
+    renderPreview(e,body);
+  }catch(err){
+    if(seq!==previewSeq)return;
+    renderPreview(e,'<p>'+esc(err.message||String(err))+'</p>');
+  }
 }
-$('previewModal').addEventListener('click',e=>{if(e.target.id==='previewModal')e.target.style.display='none'});
+$('previewModal').addEventListener('click',e=>{if(e.target.id==='previewModal')closePreview()});
 
 // ---------- Rendering ----------
 function applySortFilter(){
@@ -370,8 +408,23 @@ function renderItems(){
   }).join('');
   box.querySelectorAll('.entry').forEach(bindItem);
 }
+// Explorer-style selection summary: counts plus the total size of the
+// selected files (folder sizes are not known without walking them).
+function selSummary(sel){
+  const files=sel.filter(e=>!e.isDir);
+  return {files:files.length,folders:sel.length-files.length,
+    size:files.reduce((a,e)=>a+(e.size||0),0)};
+}
 function renderDetails(){
   const d=$('details'),sel=selEntries();
+  if(sel.length>1){
+    const m=selSummary(sel);
+    d.innerHTML='<div class="big">'+folderSvg()+'</div><h3>'+esc(t('selected',{n:sel.length}))+'</h3><table>'+
+      (m.files?'<tr><td>'+esc(t('colType'))+'</td><td>'+esc(t('fileCount',{n:m.files}))+'</td></tr>':'')+
+      (m.folders?'<tr><td>'+esc(t('colType'))+'</td><td>'+esc(t('folderCount',{n:m.folders}))+'</td></tr>':'')+
+      (m.files?'<tr><td>'+esc(t('totalSize'))+'</td><td>'+fmtSize(m.size)+'</td></tr>':'')+'</table>';
+    return;
+  }
   if(sel.length!==1){d.innerHTML='<div class="big">'+folderSvg()+'</div><h3>'+esc(cur()?cur().name:'')+'</h3><p>'+esc(t('items',{n:shown.length}))+'</p><p>'+esc(t('helpShortcuts'))+'</p>';return}
   const e=sel[0];
   d.innerHTML='<div class="big">'+icon(e)+'</div><h3>'+esc(e.name)+'</h3><table>'+
@@ -380,8 +433,9 @@ function renderDetails(){
     '<tr><td>'+esc(t('colDate'))+'</td><td>'+fmtDate(e.mtime)+'</td></tr></table>';
 }
 function renderStatus(){
+  const m=selected.size?selSummary(selEntries()):null;
   $('status').innerHTML='<span>'+esc(t('items',{n:shown.length}))+'</span>'+
-    (selected.size?'<span>'+esc(t('selected',{n:selected.size}))+'</span>':'')+
+    (m?'<span>'+esc(t('selected',{n:selected.size}))+(m.files?' · '+fmtSize(m.size):'')+'</span>':'')+
     '<span style="flex:1"></span><span>'+esc(source==='muse'?t('museDrive'):source==='google'?t('googleDrive'):t('thisPC'))+'</span>';
 }
 
@@ -475,7 +529,7 @@ $('view').addEventListener('contextmenu',ev=>{
     {label:t('newFolder'),fn:doNewFolder,disabled:inTrash()},
     ...(source==='local'?[{label:t('newText'),fn:doNewText}]:[{label:t('upload'),fn:doUpload,disabled:inTrash()}]),
     {label:t('paste'),fn:doPaste,disabled:!clip||inTrash()},
-    {label:t('selectAll'),fn:()=>{selected=new Set(shown.map(e=>e.id));renderItems();renderCmd();renderStatus()}},
+    {label:t('selectAll'),fn:()=>{selected=new Set(shown.map(e=>e.id));renderItems();renderCmd();renderDetails();renderStatus()}},
     {label:t('copyPath'),fn:doCopyFolderPath},
     {label:t('refresh'),fn:refresh}]);
 });
@@ -510,12 +564,58 @@ async function moveIds(ids,destEntry){
     else await api.museAction('moveFile',{id:e.rawId,folderId:destEntry.rawId});
   }
 }
+// Folder copy, Explorer-style: copying a folder copies everything inside
+// it, in all three sources. (Google/Muse used to skip folders silently.)
+async function copyGoogleEntry(e,destId,state){
+  if(++state.n>2000)throw new Error(t('copyTooMany'));
+  if(!e.isDir)return api.googleCopy([{id:e.id,name:e.name}],destId);
+  const newId=await api.googleMkdir(destId,e.name);
+  for(const k of await api.googleList(e.id,false))
+    await copyGoogleEntry(k,newId,state);
+}
+async function copyMuseManual(e,destId,state){
+  if(++state.n>2000)throw new Error(t('copyTooMany'));
+  if(!e.isDir){
+    const r=await api.museAction('duplicateFile',{id:e.rawId,folderId:destId??null});
+    // duplicateFile adds a "(copy)" suffix; a folder copy keeps names as-is.
+    if(r&&r.id)await api.museAction('renameFile',{id:r.id,name:e.name}).catch(()=>{});
+    return;
+  }
+  const r=await api.museAction('createFolder',{name:e.name,parentId:destId??null});
+  const kids=[
+    ...(museData?museData.folders.filter(f=>!f.trashed&&f.parentId===e.rawId)
+      .map(f=>({rawId:f.id,name:f.name,isDir:true})):[]),
+    ...(museData?museData.files.filter(f=>!f.trashed&&f.folderId===e.rawId)
+      .map(f=>({rawId:f.id,name:f.name,isDir:false})):[])];
+  for(const k of kids)await copyMuseManual(k,r.id,state);
+}
+async function copyMuseEntries(list,destId){
+  try{
+    // The space's copyItems copies folders recursively with a quota check.
+    const r=await api.museAction('copyItems',{
+      fileIds:list.filter(e=>!e.isDir).map(e=>e.rawId),
+      folderIds:list.filter(e=>e.isDir).map(e=>e.rawId),
+      targetFolderId:destId??null});
+    if(r&&r.ok===false)throw new Error(r.message||t('copyFailed'));
+    return;
+  }catch(err){
+    if(err&&err.message&&!/copyItems|unknown|not found|no such/i.test(err.message))throw err;
+  }
+  // Older space without copyItems: walk the tree from here instead.
+  const state={n:0};
+  for(const e of list)await copyMuseManual(e,destId,state);
+}
+async function copyEntries(list,destId){
+  if(source==='google'){
+    const state={n:0};
+    for(const e of list)await copyGoogleEntry(e,destId,state);
+  }else if(source==='muse')await copyMuseEntries(list,destId);
+}
 async function copyIds(ids,destEntry){
   const list=entries.filter(e=>ids.includes(e.id));
+  if(list.some(e=>e.isDir&&e.id===destEntry.id)){toast(t('copyIntoSelf'));return}
   if(source==='local')return api.paste(list.map(e=>e.path),destEntry.path,'copy');
-  if(source==='google')return api.googleCopy(list.filter(e=>!e.isDir).map(e=>e.id),destEntry.id);
-  for(const e of list)if(!e.isDir)
-    await api.museAction('duplicateFile',{id:e.rawId,folderId:destEntry.rawId});
+  await copyEntries(list,source==='muse'?destEntry.rawId:destEntry.id);
 }
 // Rubber-band selection with edge auto-scroll, like Explorer: holding the
 // pointer near an edge keeps scrolling and extends the selection, so one
@@ -536,7 +636,7 @@ function updateRubber(){
     const ex1=er.left-r.left+v.scrollLeft,ey1=er.top-r.top+v.scrollTop;
     if(ex1<x2&&ex1+er.width>x1&&ey1<y2&&ey1+er.height>y1)selected.add(el.dataset.id);
   });
-  renderItems();renderCmd();renderStatus();
+  renderItems();renderCmd();renderDetails();renderStatus();
 }
 function rubberTick(){
   rubberRaf=0;
@@ -573,14 +673,22 @@ document.addEventListener('pointerup',endRubber);
 document.addEventListener('pointercancel',endRubber);
 
 // ---------- Operations ----------
-async function guard(fn){try{await fn()}catch(e){toast(e.message||String(e))}}
-const doNewFolder=()=>guard(async()=>{
+async function guard(fn){try{await fn();return true}catch(e){toast(e.message||String(e));return false}}
+// Explorer-style create: the new item is selected and dropped straight
+// into rename mode, so naming it is part of creating it.
+async function createAndRename(create){
+  const before=new Set(entries.map(e=>e.id));
+  await create();
+  await refresh();
+  const fresh=shown.find(e=>!before.has(e.id));
+  if(fresh){selectOnly(fresh.id);scrollFocus();startRename()}
+}
+const doNewFolder=()=>guard(()=>createAndRename(async()=>{
   if(source==='local')await api.mkdir(cur().id);
   else if(source==='google')await api.googleMkdir(cur().id);
   else await api.museAction('createFolder',{name:t('newFolderName'),parentId:cur().id});
-  refresh();
-});
-const doNewText=()=>guard(async()=>{await api.newText(cur().id);refresh()});
+}));
+const doNewText=()=>guard(()=>createAndRename(()=>api.newText(cur().id)));
 const doUpload=()=>guard(async()=>{
   const paths=await api.pickFiles();
   if(!paths.length)return;
@@ -590,21 +698,27 @@ const doUpload=()=>guard(async()=>{
 });
 function doCut(){if(selected.size){clip={source,items:selEntries().map(e=>({...e})),mode:'cut'};renderItems();renderCmd()}}
 function doCopy(){if(selected.size){clip={source,items:selEntries().map(e=>({...e})),mode:'copy'};renderItems();renderCmd()}}
+// Pasting a folder into itself or one of its subfolders can never finish:
+// the current breadcrumb stack shows the ancestry, so check against it.
+function pasteIntoSelf(list){
+  if(source==='local')return false;
+  const here=new Set(stack.map(c=>c.id));
+  return list.some(e=>e.isDir&&here.has(source==='muse'?e.rawId:e.id));
+}
 const doPaste=()=>guard(async()=>{
   if(!clip||clip.source!==source)return;
   const list=clip.items;
+  if(pasteIntoSelf(list)){toast(t('copyIntoSelf'));return}
   if(source==='local')await api.paste(list.map(e=>e.path),cur().id,clip.mode);
   else if(source==='google'){
     if(clip.mode==='cut')await api.googleMove(list.map(e=>e.id),cur().id);
-    else await api.googleCopy(list.filter(e=>!e.isDir).map(e=>e.id),cur().id);
-  }else{
+    else await copyEntries(list,cur().id);
+  }else if(clip.mode==='cut'){
     for(const e of list){
-      if(clip.mode==='cut'){
-        if(e.isDir)await api.museAction('moveFolder',{id:e.rawId,parentId:cur().id});
-        else await api.museAction('moveFile',{id:e.rawId,folderId:cur().id});
-      }else if(!e.isDir)await api.museAction('duplicateFile',{id:e.rawId,folderId:cur().id});
+      if(e.isDir)await api.museAction('moveFolder',{id:e.rawId,parentId:cur().id});
+      else await api.museAction('moveFile',{id:e.rawId,folderId:cur().id});
     }
-  }
+  }else await copyEntries(list,cur().id);
   if(clip.mode==='cut')clip=null;
   refresh();
 });
@@ -645,23 +759,45 @@ function startRename(){
   if(!el)return;
   const old=el.innerHTML;
   el.innerHTML='<input class="renameInput" value="'+esc(e.name)+'">';
-  const input=el.querySelector('input');input.focus();input.select();
+  const input=el.querySelector('input');input.focus();
+  // Like Explorer, select only the base name so typing keeps the extension.
+  const dot=e.isDir?-1:e.name.lastIndexOf('.');
+  input.setSelectionRange(0,dot>0?dot:e.name.length);
   let done=false;
-  const finish=async ok=>{
-    if(done)return;done=true;
+  const finish=async (ok,step=0)=>{
+    if(done)return;
     const name=input.value.trim();
-    if(!ok||!name||name===e.name){el.innerHTML=old;return}
-    await guard(async()=>{
-      if(source==='local')await api.rename(e.path,name);
-      else if(source==='google')await api.googleRename(e.id,name);
-      else await api.museAction(e.isDir?'renameFolder':'renameFile',{id:e.rawId,name});
-      refresh();
-    });
+    if(ok&&name&&name!==e.name&&/[\\/:*?"<>|]/.test(name)){
+      toast(t('invalidName'));input.focus();input.select();return;
+    }
+    done=true;
+    // Tab commits and renames the next item, Shift+Tab the previous one.
+    const idx=shown.findIndex(x=>x.id===e.id);
+    const next=step&&idx>=0?shown[idx+step]:null;
+    if(!ok||!name||name===e.name){
+      el.innerHTML=old;
+    }else{
+      const renamed=await guard(async()=>{
+        if(source==='local')await api.rename(e.path,name);
+        else if(source==='google')await api.googleRename(e.id,name);
+        else await api.museAction(e.isDir?'renameFolder':'renameFile',{id:e.rawId,name});
+        await refresh();
+      });
+      if(!renamed){el.innerHTML=old;return}
+    }
+    if(next&&shown.some(x=>x.id===next.id)){
+      selectOnly(next.id);scrollFocus();startRename();
+    }else{
+      const renamedEntry=shown.find(x=>x.name===name);
+      if(ok&&renamedEntry)selectOnly(renamedEntry.id);
+      $('view').focus();
+    }
   };
   input.addEventListener('keydown',ev=>{
     ev.stopPropagation();
     if(ev.key==='Enter')finish(true);
-    if(ev.key==='Escape')finish(false);
+    else if(ev.key==='Escape')finish(false);
+    else if(ev.key==='Tab'){ev.preventDefault();finish(true,ev.shiftKey?-1:1)}
   });
   input.addEventListener('blur',()=>finish(true));
   input.addEventListener('click',ev=>ev.stopPropagation());
@@ -727,13 +863,21 @@ document.addEventListener('keydown',ev=>{
   if(/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
   if(ev.isComposing)return;
   if($('menu').style.display==='block')return;
-  if($('settingsModal').style.display==='flex'||$('previewModal').style.display==='flex'){
-    if(ev.key==='Escape'){$('settingsModal').style.display='none';$('previewModal').style.display='none';$('view').focus()}
+  if($('previewModal').style.display==='flex'){
+    if(ev.key==='Escape')closePreview();
+    else if(ev.key==='ArrowLeft'){ev.preventDefault();stepPreview(-1)}
+    else if(ev.key==='ArrowRight'){ev.preventDefault();stepPreview(1)}
+    return;
+  }
+  if($('settingsModal').style.display==='flex'){
+    if(ev.key==='Escape'){$('settingsModal').style.display='none';$('view').focus()}
     return;
   }
   const k=ev.key;
-  if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='a'){ev.preventDefault();selected=new Set(shown.map(e=>e.id));renderItems();renderCmd();renderStatus()}
+  if((ev.ctrlKey||ev.metaKey)&&k==='0'){ev.preventDefault();setGridSize(104)}
+  else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='a'){ev.preventDefault();selected=new Set(shown.map(e=>e.id));renderItems();renderCmd();renderDetails();renderStatus()}
   else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&k.toLowerCase()==='c'){ev.preventDefault();doCopyPath()}
+  else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&k.toLowerCase()==='n'){ev.preventDefault();if(!inTrash())doNewFolder()}
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='c')doCopy();
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='x')doCut();
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='v')doPaste();
@@ -772,6 +916,20 @@ $('upBtn').onclick=()=>{if(stack.length>1)go(source,stack.slice(0,-1))};
 $('refreshBtn').onclick=refresh;
 $('search').addEventListener('input',e=>{query=e.target.value.trim().toLowerCase();renderItems();renderStatus()});
 
+
+// Explorer-style mouse extras: side buttons go back/forward, and
+// Ctrl+wheel resizes the grid icons (remembered across launches).
+document.addEventListener('mouseup',ev=>{
+  if(ev.button===3){ev.preventDefault();$('backBtn').click()}
+  else if(ev.button===4){ev.preventDefault();$('fwdBtn').click()}
+});
+document.addEventListener('auxclick',ev=>{if(ev.button===3||ev.button===4)ev.preventDefault()});
+$('view').addEventListener('wheel',ev=>{
+  if(!ev.ctrlKey&&!ev.metaKey)return;
+  ev.preventDefault();
+  if(viewMode!=='grid'){viewMode='grid';localStorage.setItem('view',viewMode);renderAll()}
+  setGridSize(gridSize+(ev.deltaY<0?8:-8));
+},{passive:false});
 
 // ---------- Settings ----------
 async function openSettings(){
@@ -843,6 +1001,7 @@ api.onMuseConnected(async(d)=>{
   openRoot('muse');
 });
 (async()=>{
+  setGridSize(gridSize);
   api.setLang(lang);
   localPaths=await api.paths();
   localDrives=await api.drives();

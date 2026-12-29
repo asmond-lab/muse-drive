@@ -24,7 +24,7 @@ contextBridge.exposeInMainWorld('api', {
   googleDisconnect: () => ipcRenderer.invoke('google-disconnect'),
   googleAbout: () => ipcRenderer.invoke('google-about'),
   googleList: (parent, trashed) => ipcRenderer.invoke('google-list', parent, trashed),
-  googleMkdir: parent => ipcRenderer.invoke('google-mkdir', parent),
+  googleMkdir: (parent, name) => ipcRenderer.invoke('google-mkdir', parent, name),
   googleRename: (id, name) => ipcRenderer.invoke('google-rename', id, name),
   googleTrash: (ids, trashed) => ipcRenderer.invoke('google-trash', ids, trashed),
   googleDelete: ids => ipcRenderer.invoke('google-delete', ids),

@@ -262,10 +262,10 @@ ipcMain.handle('google-list', async (_e, parentId, trashed) => {
   return out;
 });
 const gParent = id => (!id || id === 'root') ? (S().googleRootId || 'root') : id;
-ipcMain.handle('google-mkdir', async (_e, parentId) => {
+ipcMain.handle('google-mkdir', async (_e, parentId, name) => {
   const j = await gApi('/drive/v2internal/files', { method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title: t('newFolderName'),
+    body: JSON.stringify({ title: name || t('newFolderName'),
       mimeType: 'application/vnd.google-apps.folder', parents: [{ id: gParent(parentId) }] }) });
   return j.id;
 });
@@ -289,9 +289,15 @@ ipcMain.handle('google-move', async (_e, ids, destId) => {
   }
 });
 ipcMain.handle('google-copy', async (_e, ids, destId) => {
-  for (const id of ids) await gApi(`/drive/v2internal/files/${id}/copy`, { method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ parents: [{ id: gParent(destId) }] }) });
+  // Items may be plain ids or {id, name}; a name keeps the copy's title
+  // as-is instead of Drive's default "Copy of ..." (folder copies rely on it).
+  for (const it of ids) {
+    const id = typeof it === 'string' ? it : it.id;
+    await gApi(`/drive/v2internal/files/${id}/copy`, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parents: [{ id: gParent(destId) }],
+        ...(it && it.name ? { title: it.name } : {}) }) });
+  }
 });
 ipcMain.handle('google-upload', async (_e, localPaths, parentId) => {
   for (const p of localPaths) {
