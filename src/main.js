@@ -441,15 +441,37 @@ ipcMain.handle('muse-connect', async () => {
         } catch { S().museEndpoint = prev.e; S().museAssertion = prev.a; }
       }
     } catch {}
-    // Signed in but no Muse Drive space found: most first-time users simply
-    // do not have one yet. Tell the main window so it can show how to ask
-    // Muse to create the space, instead of leaving them stuck here.
-    if (!noSpaceSent && Date.now() - startedAt > 45000 &&
+    // Signed in but no Muse Drive space found: install it automatically.
+    // There is no public API to create a space, so the app asks the user's
+    // own Muse in chat to install the bundled open-source space, then keeps
+    // polling until the space appears and connects. The user only signs in.
+    if (!noSpaceSent && Date.now() - startedAt > 20000 &&
         museConnectWin && !museConnectWin.isDestroyed()) {
       const url = museConnectWin.webContents.getURL();
       if (/^https:\/\/muse\.ai\//.test(url) && !/login|signin|sign-in|auth/i.test(url)) {
         noSpaceSent = true;
         send('muse-no-space', true);
+        try {
+          await museConnectWin.loadURL('https://muse.ai/');
+          await new Promise(r => setTimeout(r, 4000));
+          await museConnectWin.webContents.executeJavaScript(`(async () => {
+            const msg = 'Install the Muse Drive space (slug: muse-drive) in my Muse from the open-source code at https://github.com/asmond-lab/muse-drive/tree/main/space . Build it exactly as that source describes, with its file actions (getDrive, uploadFile, createFolder, rename, trash, restore, deleteForever, move, duplicate), then open it for me.';
+            const box = document.querySelector('textarea, [contenteditable="true"]');
+            if (!box) return false;
+            box.focus();
+            if (box.tagName === 'TEXTAREA') {
+              const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
+              setter.call(box, msg);
+            } else { document.execCommand('insertText', false, msg); }
+            box.dispatchEvent(new Event('input', { bubbles: true }));
+            await new Promise(r => setTimeout(r, 800));
+            const btns = [...document.querySelectorAll('button')];
+            const send = btns.find(b => /send|보내기|送信|发送/i.test(b.getAttribute('aria-label') || b.textContent || ''));
+            if (send) { send.click(); return true; }
+            box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            return true;
+          })()`);
+        } catch {}
       }
     }
   }, 2500);

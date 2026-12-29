@@ -27,22 +27,13 @@ Download the latest `MuseDrive-Setup-x.y.z.exe` from [Releases](https://github.c
 
 ## Connect Muse Drive
 
-This app uses a **Muse Drive space in your own Muse account**. If you already have one:
+Just connect and you can use it right away:
 
 1. Open **Settings** (top right) and press **Connect** under Muse Drive.
-2. A sign-in window opens. Sign in to Muse, then open **Muse Drive** once from the space list.
-3. The app finds your drive automatically, the window closes, and your files appear in the main screen.
+2. Sign in to Muse in the window that opens.
+3. That's it. If your account does not have a Muse Drive space yet, the app installs it automatically (the space source ships with this app and is open source in the [`space/`](space/) folder, MIT license). Setup can take a few minutes the first time; keep the sign-in window open until your files appear.
 
-### Install the Muse Drive space
-
-The Muse Drive space itself is open source too — its full source is in the [`space/`](space/) folder of this repository, under the MIT license. If your Muse account does not have a Muse Drive space yet:
-
-1. Download this repository (Code → Download ZIP) or clone it.
-2. Give the `space/` folder to your Muse and ask it to create a space named **Muse Drive** (slug `muse-drive`) from that source, as-is.
-3. When the space is ready, open it once to check your drive loads.
-4. Then connect from this app as above. The app talks to that space with your signed-in Muse session.
-
-Only the sign-in step uses a web window; everything after that is the app's own screen. Your session is kept in the app, so you normally sign in just once. If Muse asks you to sign in again later, reconnect the same way. Google Drive and local files work fully even without a Muse Drive space.
+Only the sign-in step uses a web window; everything after that is the app's own screen. Your session is kept in the app, so you normally sign in just once.
 
 Honest note: Muse does not offer a public API or API key for Drive spaces. The app talks to your own Muse Drive space with your signed-in session — the same connection the space itself uses. That means it can break if Muse changes how spaces work, and reconnecting may be needed from time to time.
 
