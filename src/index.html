@@ -276,6 +276,21 @@ async function openEntry(e){
   }
   return preview(e);
 }
+// Explorer-style Enter with several items selected: open every local file
+// in its default app at once. Folders in a multi-selection are skipped
+// (navigating into one would lose the rest); cloud files have no local
+// copy, so the first selected file previews in-app instead.
+async function openSelected(){
+  const list=selEntries();
+  if(list.length===1)return openEntry(list[0]);
+  const files=list.filter(e=>!e.isDir);
+  if(!files.length)return openEntry(list[0]);
+  if(source!=='local')return preview(files[0]);
+  for(const e of files){
+    const err=await api.open(e.path).catch(err=>err.message||String(err));
+    if(err)toast(t('openFail',{msg:err}));
+  }
+}
 // Preview with Explorer/Photos-style stepping: previous/next buttons and
 // ArrowLeft/ArrowRight walk the files in the current folder (in the order
 // shown, folders skipped), keeping the selection in sync behind the modal.
@@ -331,13 +346,19 @@ $('previewModal').addEventListener('click',e=>{if(e.target.id==='previewModal')c
 function applySortFilter(){
   shown=entries.filter(e=>!query||e.name.toLowerCase().includes(query));
   const dir=sortAsc?1:-1;
+  // Explorer-style natural name order: numbers compare by value, so
+  // "file2" comes before "file10" instead of after it, and case does
+  // not split otherwise-equal names. The same comparison breaks ties
+  // for date/size/type sorts so equal items stay in name order.
+  const nameCmp=new Intl.Collator(I18N.LOCALES[lang]||lang,
+    {numeric:true,sensitivity:'base'}).compare;
   shown.sort((a,b)=>{
     if(a.isDir!==b.isDir)return a.isDir?-1:1;
     let r=0;
-    if(sortKey==='name')r=a.name.localeCompare(b.name);
-    else if(sortKey==='date')r=a.mtime-b.mtime;
-    else if(sortKey==='size')r=a.size-b.size;
-    else r=(a.ext||'').localeCompare(b.ext||'');
+    if(sortKey==='name')r=nameCmp(a.name,b.name);
+    else if(sortKey==='date')r=(a.mtime-b.mtime)||nameCmp(a.name,b.name);
+    else if(sortKey==='size')r=(a.size-b.size)||nameCmp(a.name,b.name);
+    else r=(a.ext||'').localeCompare(b.ext||'')||nameCmp(a.name,b.name);
     return r*dir;
   });
 }
@@ -969,6 +990,30 @@ const doPaste=()=>guard(async()=>{
   if(clip.mode==='cut')clip=null;
   refresh();
 });
+// Explorer-style Ctrl+Z: undo the last rename (every drive) or the last
+// move to trash (Muse/Google, where restore is an in-app action). Local
+// trash and permanent deletes cannot be undone from here, so they clear
+// the slot instead of letting Ctrl+Z undo some older, unrelated action.
+let lastUndo=null;
+const doUndo=()=>guard(async()=>{
+  if(!lastUndo){toast(t('nothingToUndo'));return}
+  const u=lastUndo;lastUndo=null;
+  if(u.kind==='rename'){
+    if(u.source==='local')await api.rename(u.newPath,u.oldName);
+    else if(u.source==='google')await api.googleRename(u.id,u.oldName);
+    else await api.museAction(u.isDir?'renameFolder':'renameFile',{id:u.rawId,name:u.oldName});
+  }else if(u.source==='google'){
+    await api.googleTrash(u.items.map(e=>e.id),false);
+  }else{
+    for(const e of u.items)
+      await api.museAction(e.isDir?'restoreFolder':'restoreFile',{id:e.rawId});
+  }
+  await refresh();
+  const back=shown.filter(e=>u.kind==='rename'?e.name===u.oldName:u.items.some(x=>x.id===e.id));
+  if(back.length){selected=new Set(back.map(e=>e.id));anchor=back[0].id;focusId=back[0].id;
+    renderItems();renderCmd();renderDetails();renderStatus();scrollFocus()}
+  toast(t('undoDone'));
+});
 const doDelete=forever=>guard(async()=>{
   const list=selEntries();if(!list.length)return;
   const permanent=forever||inTrash();
@@ -985,6 +1030,9 @@ const doDelete=forever=>guard(async()=>{
       else await api.museAction(e.isDir?'trashFolder':'trashFile',{id:e.rawId});
     }
   }
+  lastUndo=(!permanent&&source!=='local')
+    ?{kind:'trash',source,items:list.map(e=>({id:e.id,rawId:e.rawId,isDir:e.isDir}))}
+    :null;
   selected.clear();refresh();
 });
 const doRestore=()=>guard(async()=>{
@@ -1003,6 +1051,7 @@ const doEmptyTrash=()=>guard(async()=>{
   if(source==='google')await api.googleDelete(list.map(e=>e.id));
   else for(const e of list)
     await api.museAction(e.isDir?'deleteFolderForever':'deleteFileForever',{id:e.rawId});
+  lastUndo=null;
   selected.clear();refresh();
 });
 const doDownload=()=>guard(async()=>{
@@ -1039,6 +1088,8 @@ function startRename(){
         if(source==='local')await api.rename(e.path,name);
         else if(source==='google')await api.googleRename(e.id,name);
         else await api.museAction(e.isDir?'renameFolder':'renameFile',{id:e.rawId,name});
+        lastUndo={kind:'rename',source,id:e.id,rawId:e.rawId,isDir:e.isDir,oldName:e.name,
+          newPath:source==='local'?e.path.slice(0,e.path.length-e.name.length)+name:''};
         await refresh();
       });
       if(!renamed){el.innerHTML=old;return}
@@ -1136,6 +1187,7 @@ document.addEventListener('keydown',ev=>{
   else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&['Digit1','Digit2','Digit3'].includes(ev.code)){ev.preventDefault();setViewMode(['grid','list','details'][+ev.code.slice(-1)-1])}
   else if((ev.ctrlKey||ev.metaKey)&&k==='0'){ev.preventDefault();setGridSize(104)}
   else if((ev.ctrlKey||ev.metaKey)&&(k==='='||k==='+'||k==='-'||k==='_')){ev.preventDefault();if(viewMode!=='grid')setViewMode('grid');setGridSize(gridSize+((k==='='||k==='+')?8:-8))}
+  else if((ev.ctrlKey||ev.metaKey)&&!ev.shiftKey&&k.toLowerCase()==='z'){ev.preventDefault();doUndo()}
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='a'){ev.preventDefault();selected=new Set(shown.map(e=>e.id));renderItems();renderCmd();renderDetails();renderStatus()}
   else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&k.toLowerCase()==='c'){ev.preventDefault();doCopyPath()}
   else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&k.toLowerCase()==='n'){ev.preventDefault();if(!inTrash())doNewFolder()}
@@ -1144,18 +1196,18 @@ document.addEventListener('keydown',ev=>{
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='c')doCopy();
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='x')doCut();
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='v')doPaste();
-  else if(((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='l')||(ev.altKey&&!ev.shiftKey&&k.toLowerCase()==='d')){ev.preventDefault();editAddress()}
+  else if(((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='l')||(ev.altKey&&!ev.shiftKey&&k.toLowerCase()==='d')||k==='F4'){ev.preventDefault();editAddress()}
   else if(ev.shiftKey&&(k==='D'||k==='d')){ev.preventDefault();doDelete(true)}
   else if(k==='Delete')doDelete(ev.shiftKey);
   else if(ev.altKey&&ev.shiftKey&&k.toLowerCase()==='p'){ev.preventDefault();toggleDetailsPane()}
   else if(k==='F2')startRename();
   else if(ev.altKey&&k==='Enter'&&selected.size){ev.preventDefault();showProperties()}
-  else if(k==='Enter'&&selected.size===1)openEntry(selEntries()[0]);
+  else if(k==='Enter'&&selected.size)openSelected();
   else if(k==='Backspace'||(ev.altKey&&k==='ArrowLeft'))$('backBtn').click();
   else if(ev.altKey&&k==='ArrowRight')$('fwdBtn').click();
   else if(ev.altKey&&k==='ArrowUp')$('upBtn').click();
   else if(k==='F5'||((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='r')){ev.preventDefault();refresh()}
-  else if((ev.ctrlKey||ev.metaKey)&&(k.toLowerCase()==='f'||k.toLowerCase()==='e')){ev.preventDefault();$('search').focus();$('search').select()}
+  else if(k==='F3'||((ev.ctrlKey||ev.metaKey)&&(k.toLowerCase()==='f'||k.toLowerCase()==='e'))){ev.preventDefault();$('search').focus();$('search').select()}
   else if(k==='ContextMenu'||(ev.shiftKey&&k==='F10')){ev.preventDefault();openFocusMenu()}
   else if(k==='ArrowLeft'||k==='ArrowRight'||k==='ArrowUp'||k==='ArrowDown'){
     ev.preventDefault();
