@@ -12,11 +12,11 @@ This is not a browser window in disguise. The app draws its own Explorer-style s
 
 - **Use Muse Drive like a folder on your PC.** Connect your Muse account once, and your 150 GB Muse Drive appears in the sidebar. Browse folders, upload (up to 100 MB per file), download, preview, rename, move, copy (whole folders included), and delete — all inside the app.
 - **Use Google Drive the same way.** Sign in with Google directly from the app and manage your Drive in the same screen: folders, upload, download, preview, rename, move, copy (whole folders included), trash, and permanent delete.
-- **Manage local files too.** Quick access folders, your drives, and the usual Explorer behavior — double-click a file to open it in its default app, or preview it in the app from the right-click menu.
+- **Manage local files too.** Quick access folders, your drives, and the usual Explorer behavior — double-click a file to open it in its default app, or preview it in the app from the right-click menu. Right-click any folder — local, Muse, or Google — to pin it to Quick access in the sidebar.
 - **Select by dragging.** Draw a box around files — hold near an edge and the view keeps scrolling, so one drag can select more than a screenful — or use `Ctrl`+click and `Shift`+click.
-- **Shortcuts you already know.** `Ctrl+A` select all, `Delete` trash, `Shift+D` permanent delete (asks first), `F2` rename, `Enter` open, `Ctrl+X/C/V` cut/copy/paste, `Alt+↑` up one folder, arrow keys to move (hold `Shift` to extend the selection), type a name to jump to it, `Shift+F10` for the menu.
-- **Drag and drop.** Move files between folders, hold `Ctrl` while dragging to copy instead, or drop files from Windows Explorer to upload or copy them into the current folder.
-- **Clean Mac-style icons.** Folders and every file type get crisp drawn icons — no emoji — in the grid, list, sidebar, and details pane.
+- **Shortcuts you already know.** `Ctrl+A` select all, `Delete` trash, `Shift+D` permanent delete (asks first), `F2` rename, `Enter` open, `Ctrl+X/C/V` cut/copy/paste, `Alt+↑` up one folder, arrow keys to move (hold `Shift` to extend the selection), type a name to jump to it, `Shift+F10` for the menu, `Alt+Shift+P` to show or hide the details pane (the app remembers your choice).
+- **Drag and drop.** Move files between folders, hold `Ctrl` while dragging to copy instead, drop files from Windows Explorer to upload or copy them into the current folder, or drag items onto a folder in the address bar or sidebar to move them there.
+- **Clean Mac-style icons.** Folders and every file type get crisp drawn icons — no emoji — in the grid, list, sidebar, and details pane. Google Drive files show their real thumbnails — photos, documents, and videos at a glance.
 - **Preview in the app.** Images, video, audio, PDF, and text open right here. Step through the folder's files with the arrow keys or the Previous/Next buttons.
 - **Four languages.** English, Korean, Japanese, and Simplified Chinese, following your Windows language.
 - **Automatic updates.** New versions download in the background and apply when you restart.

@@ -55,8 +55,10 @@ save:'Save',
 googleSetup:'Google Drive setup: press Connect and sign in to Google in the window that opens. That is all — no keys to create. Your session is kept in the app; if Google asks you to sign in again later, reconnect the same way.',
 museSetup:'Muse setup: press Connect and sign in. Your Muse Drive space files then appear here in the app.',
 storageUsed:'{used} of {total} used', starred:'Starred', recent:'Recent',
-helpShortcuts:'Shortcuts: arrow keys move · type a name to jump · Ctrl+A select all · Ctrl+Shift+I invert selection · Ctrl+F search (Esc clears) · Ctrl+L go to path · Ctrl+Shift+C copy path · Ctrl+Shift+N new folder · Delete trash · Shift+D delete · F2 rename · Enter open · Shift+F10 menu · drag to select or move · Ctrl+wheel icon size (Ctrl+0 reset) · mouse back/forward',
+helpShortcuts:'Shortcuts: arrow keys move · type a name to jump · Ctrl+A select all · Ctrl+Shift+I invert selection · Ctrl+F search (Esc clears) · Ctrl+L go to path · Ctrl+Shift+C copy path · Ctrl+Shift+N new folder · Delete trash · Shift+D delete · F2 rename · Enter open · Shift+F10 menu · drag to select or move · Ctrl+wheel icon size (Ctrl+0 reset) · mouse back/forward · Alt+Shift+P details pane',
       dropSameDrive: 'Moving works within the same drive. Drop files from Explorer to copy or upload them here.', dropDone: 'Added to {name}.',
+      pinToQuick: 'Pin to Quick access', unpinFromQuick: 'Unpin from Quick access',
+      pinnedToQuick: 'Pinned to Quick access.', unpinnedFromQuick: 'Unpinned from Quick access.',
       language: 'Language'
     },
     ko: {
@@ -112,8 +114,10 @@ save:'저장',
 googleSetup:'구글 드라이브 설정: 연결을 누르고 열리는 창에서 구글에 로그인하세요. 그게 전부예요. 만들 키는 없습니다. 세션은 앱에 유지되고, 나중에 구글이 다시 로그인을 요구하면 같은 방법으로 다시 연결하세요.',
 museSetup:'뮤즈 설정: 연결을 누르고 로그인하세요. 그러면 Muse Drive 스페이스의 파일이 이 앱에 나타납니다.',
 storageUsed:'{total} 중 {used} 사용', starred:'즐겨찾기', recent:'최근 항목',
-helpShortcuts:'단축키: 방향키 이동 · 이름 타이핑으로 점프 · Ctrl+A 전체 선택 · Ctrl+Shift+I 선택 반전 · Ctrl+F 검색(Esc 지우기) · Ctrl+L 경로 입력 · Ctrl+Shift+C 경로 복사 · Ctrl+Shift+N 새 폴더 · Delete 휴지통 · Shift+D 삭제 · F2 이름 바꾸기 · Enter 열기 · Shift+F10 메뉴 · 드래그로 선택·이동 · Ctrl+휠 아이콘 크기(Ctrl+0 초기화) · 마우스 뒤로/앞으로',
+helpShortcuts:'단축키: 방향키 이동 · 이름 타이핑으로 점프 · Ctrl+A 전체 선택 · Ctrl+Shift+I 선택 반전 · Ctrl+F 검색(Esc 지우기) · Ctrl+L 경로 입력 · Ctrl+Shift+C 경로 복사 · Ctrl+Shift+N 새 폴더 · Delete 휴지통 · Shift+D 삭제 · F2 이름 바꾸기 · Enter 열기 · Shift+F10 메뉴 · 드래그로 선택·이동 · Ctrl+휠 아이콘 크기(Ctrl+0 초기화) · 마우스 뒤로/앞으로 · Alt+Shift+P 세부 정보 패널',
       dropSameDrive: '이동은 같은 드라이브 안에서만 돼요. 탐색기에서 파일을 끌어오면 여기로 복사·업로드됩니다.', dropDone: '{name}에 추가했어요.',
+      pinToQuick: '빠른 액세스에 고정', unpinFromQuick: '빠른 액세스에서 고정 해제',
+      pinnedToQuick: '빠른 액세스에 고정했어요.', unpinnedFromQuick: '빠른 액세스 고정을 해제했어요.',
       language: '언어'
     },
     ja: {
@@ -169,8 +173,10 @@ save:'保存',
 googleSetup:'Google Drive の設定: 接続を押して、開いたウィンドウで Google にサインインしてください。それだけです。キーを作る必要はありません。セッションはアプリに保持され、後で Google に再サインインを求められたら同じ方法で接続し直してください。',
 museSetup:'Muse の設定: 接続を押してサインインしてください。Muse Drive スペースのファイルがこのアプリに表示されます。',
 storageUsed:'{total} 中 {used} 使用', starred:'スター付き', recent:'最近',
-helpShortcuts:'ショートカット: 矢印キーで移動 · 名前を入力してジャンプ · Ctrl+A すべて選択 · Ctrl+Shift+I 選択を反転 · Ctrl+F 検索（Escでクリア） · Ctrl+L パス入力 · Ctrl+Shift+C パスコピー · Ctrl+Shift+N 新しいフォルダー · Delete ごみ箱 · Shift+D 削除 · F2 名前の変更 · Enter 開く · Shift+F10 メニュー · ドラッグで選択・移動 · Ctrl+ホイールでアイコンサイズ（Ctrl+0でリセット） · マウスの戻る/進む',
+helpShortcuts:'ショートカット: 矢印キーで移動 · 名前を入力してジャンプ · Ctrl+A すべて選択 · Ctrl+Shift+I 選択を反転 · Ctrl+F 検索（Escでクリア） · Ctrl+L パス入力 · Ctrl+Shift+C パスコピー · Ctrl+Shift+N 新しいフォルダー · Delete ごみ箱 · Shift+D 削除 · F2 名前の変更 · Enter 開く · Shift+F10 メニュー · ドラッグで選択・移動 · Ctrl+ホイールでアイコンサイズ（Ctrl+0でリセット） · マウスの戻る/進む · Alt+Shift+P 詳細ペイン',
       dropSameDrive: '移動は同じドライブ内でのみできます。エクスプローラーからファイルをドロップするとここにコピー・アップロードされます。', dropDone: '{name} に追加しました。',
+      pinToQuick: 'クイックアクセスにピン留め', unpinFromQuick: 'クイックアクセスからピン留めを外す',
+      pinnedToQuick: 'クイックアクセスにピン留めしました。', unpinnedFromQuick: 'ピン留めを外しました。',
       language: '言語'
     },
     'zh-CN': {
@@ -226,8 +232,10 @@ save:'保存',
 googleSetup:'Google Drive 设置：点击连接，在打开的窗口中登录 Google 即可。无需创建任何密钥。会话会保存在应用中；如果 Google 之后要求重新登录，用同样的方法重新连接即可。',
 museSetup:'Muse 设置：点击连接并登录。之后 Muse Drive 空间的文件会显示在此应用中。',
 storageUsed:'已用 {used} / {total}', starred:'已加星标', recent:'最近',
-helpShortcuts:'快捷键：方向键移动 · 输入名称跳转 · Ctrl+A 全选 · Ctrl+Shift+I 反选 · Ctrl+F 搜索（Esc 清除） · Ctrl+L 输入路径 · Ctrl+Shift+C 复制路径 · Ctrl+Shift+N 新建文件夹 · Delete 回收站 · Shift+D 删除 · F2 重命名 · Enter 打开 · Shift+F10 菜单 · 拖动选择或移动 · Ctrl+滚轮调整图标大小（Ctrl+0 重置） · 鼠标后退/前进',
+helpShortcuts:'快捷键：方向键移动 · 输入名称跳转 · Ctrl+A 全选 · Ctrl+Shift+I 反选 · Ctrl+F 搜索（Esc 清除） · Ctrl+L 输入路径 · Ctrl+Shift+C 复制路径 · Ctrl+Shift+N 新建文件夹 · Delete 回收站 · Shift+D 删除 · F2 重命名 · Enter 打开 · Shift+F10 菜单 · 拖动选择或移动 · Ctrl+滚轮调整图标大小（Ctrl+0 重置） · 鼠标后退/前进 · Alt+Shift+P 详细信息窗格',
       dropSameDrive: '移动只能在同一驱动器内进行。从资源管理器拖入文件即可复制或上传到这里。', dropDone: '已添加到 {name}。',
+      pinToQuick: '固定到快速访问', unpinFromQuick: '从快速访问取消固定',
+      pinnedToQuick: '已固定到快速访问。', unpinnedFromQuick: '已取消固定。',
       language: '语言'
     }
   };

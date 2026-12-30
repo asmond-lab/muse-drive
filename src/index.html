@@ -10,11 +10,13 @@
 #cmd button,#nav button{background:none;border:1px solid transparent;color:var(--text);padding:5px 9px;border-radius:6px;cursor:pointer;font:inherit}
 #cmd button:hover:not(:disabled),#nav button:hover:not(:disabled){background:var(--hover)}
 #cmd button:disabled,#nav button:disabled{opacity:.4;cursor:default}
+#cmd button[aria-pressed="true"]{background:var(--sel)}
 #cmd .sep{width:1px;height:20px;background:var(--border);margin:0 4px}
 #cmd .sp{flex:1}
 #nav{display:flex;gap:4px;align-items:center;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--border)}
 #addr{flex:1;display:flex;gap:2px;align-items:center;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:4px 8px;min-height:30px;overflow:hidden;white-space:nowrap}
 #addr span{cursor:pointer;padding:2px 4px;border-radius:4px}#addr span:hover{background:var(--hover)}
+#addr span.drop{background:var(--sel);outline:2px solid var(--accent);outline-offset:-2px}
 #addr{cursor:text}#addrInput{flex:1;border:0;outline:none;background:transparent;color:var(--text);font:inherit;min-width:0;padding:2px 0}
 #searchWrap{position:relative;flex:none}
 #search{width:220px;padding:6px 28px 6px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font:inherit}
@@ -35,8 +37,10 @@
 #items.grid .entry{width:var(--gs,104px);padding:10px 4px;text-align:center}
 .entry .ic{line-height:0}.entry .ic svg{width:calc(var(--gs,104px)/2);height:calc(var(--gs,104px)/2);filter:drop-shadow(0 1px 2px rgba(0,0,0,.18))}.entry .nm{word-break:break-all;font-size:12.5px;margin-top:4px}
 .entry.sel{background:var(--sel)}.entry.cut{opacity:.5}.entry.focus{box-shadow:inset 0 0 0 2px var(--accent)}
+.entry .ic img.thumb{width:calc(var(--gs,104px)/2);height:calc(var(--gs,104px)/2);object-fit:cover;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.25)}
 #items.list .entry,#items.details .entry{display:flex;gap:10px;align-items:center;padding:5px 10px}
 #items.list .ic svg,#items.details .ic svg{width:22px;height:22px;vertical-align:middle}
+#items.list .ic img.thumb,#items.details .ic img.thumb{width:22px;height:22px;border-radius:4px;vertical-align:middle}
 #items.details .c2{width:170px;color:var(--muted)}#items.details .c3{width:110px;color:var(--muted)}#items.details .c4{width:90px;text-align:right;color:var(--muted)}
 #items.details .nm{flex:1;word-break:break-all;margin-top:0}
 #head{display:none;padding:2px 10px;color:var(--muted);font-size:12.5px;border-bottom:1px solid var(--border);margin-bottom:4px}
@@ -44,8 +48,9 @@
 #head button:hover{background:var(--hover);color:var(--text)}
 #head button.on{color:var(--text);font-weight:600}
 #empty{text-align:center;color:var(--muted);margin-top:18vh;font-size:15px}
-#details{width:250px;background:var(--panel);border-left:1px solid var(--border);padding:14px;overflow:auto}
+#details.hidden{display:none}#details{width:250px;background:var(--panel);border-left:1px solid var(--border);padding:14px;overflow:auto}
 #details .big{text-align:center;line-height:0}#details .big svg{width:88px;height:88px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.2))}#details h3{word-break:break-all}
+#details .big img.thumb{max-width:100%;max-height:180px;object-fit:contain;border-radius:8px;box-shadow:0 2px 6px rgba(0,0,0,.25)}
 #details td{padding:3px 6px 3px 0;color:var(--muted);vertical-align:top}#details td+td{color:var(--text);word-break:break-all}
 #status{padding:5px 12px;background:var(--panel);border-top:1px solid var(--border);color:var(--muted);font-size:12.5px;display:flex;gap:16px}
 #menu{position:fixed;background:var(--panel);border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:4px;z-index:50;min-width:200px;display:none}
@@ -94,6 +99,7 @@ const t=(k,v)=>I18N.t(lang,k,v);
 let source='local';
 let stack=[];
 let entries=[],shown=[],selected=new Set(),anchor=null,focusId=null,clip=null;
+let detailsPane=localStorage.getItem('detailsPane')!=='0';
 let viewMode=localStorage.getItem('view')||'grid',sortKey=['name','date','size','type'].includes(localStorage.getItem('sortKey'))?localStorage.getItem('sortKey'):'name',sortAsc=localStorage.getItem('sortAsc')!=='0',query='';
 function setSort(k){if(sortKey===k)sortAsc=!sortAsc;else{sortKey=k;sortAsc=true}localStorage.setItem('sortKey',sortKey);localStorage.setItem('sortAsc',sortAsc?'1':'0');renderAll()}
 let gridSize=Math.min(168,Math.max(72,+localStorage.getItem('gridSize')||104));
@@ -135,7 +141,7 @@ const GLYPH={
   audio:'<path d="M38 14v16.5" stroke="#7b1fa2" stroke-width="3" stroke-linecap="round"/><path d="M38 14c4 1 7 3 8 7-3-2-5-3-8-3z" fill="#7b1fa2"/><circle cx="33" cy="32" r="5" fill="#7b1fa2"/>',
   app:'<rect x="20" y="15" width="24" height="24" rx="6" fill="#80868b"/><path d="M32 20v9m0 0l-4-4m4 4l4-4" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 34h16" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>',
   zip:'<rect x="28" y="12" width="8" height="5" fill="#b06000"/><rect x="28" y="19" width="8" height="5" fill="#e8710a"/><rect x="28" y="26" width="8" height="5" fill="#b06000"/><rect x="29.5" y="33" width="5" height="6" rx="2" fill="#5f6368"/>'};
-function icon(e){if(e.isDir)return folderSvg();const x=(e.ext||'').toLowerCase();
+function fileIcon(e){if(e.isDir)return folderSvg();const x=(e.ext||'').toLowerCase();
   const L=(x||'file').toUpperCase().slice(0,4);
   if(['png','jpg','jpeg','gif','webp','bmp','svg','heic'].includes(x))return docSvg('#34a853',L,GLYPH.image);
   if(['mp4','webm','mov','mkv','avi','m4v'].includes(x))return docSvg('#5f6368',L,GLYPH.video);
@@ -148,6 +154,23 @@ function icon(e){if(e.isDir)return folderSvg();const x=(e.ext||'').toLowerCase()
   if(['exe','msi','dmg','app','bat','sh'].includes(x))return docSvg('#80868b',L,GLYPH.app);
   if(['js','ts','tsx','jsx','py','rs','go','c','cpp','h','java','html','css','json','md'].includes(x))return docSvg('#9334e6',L,'<path d="M27 20l-7 7 7 7M37 20l7 7-7 7" stroke="#9334e6" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>');
   return docSvg('#80868b',L,GLYPH.lines)}
+// Google Drive entries already carry a thumbnail link; show the real
+// thumbnail (photos, docs, videos) like Explorer/Finder instead of a
+// generic type icon. Ask for a larger copy so grid icons and the details
+// pane stay sharp, lazy-load so long folders stay fast, and fall back to
+// the drawn icon if a thumbnail fails to load.
+function icon(e){
+  if(!e.isDir&&e.thumb&&/^https:\/\//.test(e.thumb)){
+    const src=e.thumb.replace(/=s\d+(?:-[a-z0-9]+)*$/i,'=s400');
+    return '<img class="thumb" alt="" draggable="false" loading="lazy" data-ext="'+esc(e.ext||'')+'" src="'+esc(src)+'">';
+  }
+  return fileIcon(e);
+}
+document.addEventListener('error',ev=>{
+  const img=ev.target;
+  if(img&&img.tagName==='IMG'&&img.classList.contains('thumb'))
+    img.outerHTML=fileIcon({isDir:false,ext:img.dataset.ext||''});
+},true);
 const starSvg=' <svg class="star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z" fill="#f6b73c" stroke="#d99a16"/></svg>';
 function sideIcon(k){const P={
   cloud:'<path d="M7 18a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18.3 8 4.2 4.2 0 0 1 17.5 18z" fill="#4aa8ee"/>',
@@ -159,11 +182,27 @@ function sideIcon(k){const P={
   music:'<path d="M15 5v9.5" stroke="#7b1fa2" stroke-width="2.2" stroke-linecap="round"/><path d="M15 5c3 .8 5 2.4 5.8 5.2C18.6 8.7 17 8 15 7.8z" fill="#7b1fa2"/><circle cx="11.5" cy="16" r="3.6" fill="#7b1fa2"/>',
   videos:'<rect x="3" y="6" width="18" height="12" rx="2.5" fill="#5f6368"/><path d="M10.5 9.5l5 2.5-5 2.5z" fill="#fff"/>',
   drive:'<rect x="3" y="8" width="18" height="9" rx="2" fill="#bdc1c6"/><circle cx="17.5" cy="12.5" r="1.4" fill="#34a853"/><path d="M6 12.5h7" stroke="#80868b" stroke-width="1.8" stroke-linecap="round"/>',
+  pin:'<path d="M14 3l7 7-3 1-4 4v5l-2 2-1-6-5 5-1.5-1.5 5-5-6-1 2-2h5l4-4z" fill="#e8710a"/>',
   gear:'<path d="M12 8.2A3.8 3.8 0 1 0 12 15.8 3.8 3.8 0 0 0 12 8.2zm9 3.8l-2.2.4a7.6 7.6 0 0 1-.8 1.9l1.3 1.8-1.9 1.9-1.8-1.3a7.6 7.6 0 0 1-1.9.8L13.3 20h-2.6l-.4-2.3a7.6 7.6 0 0 1-1.9-.8L6.6 18 4.7 16.1 6 14.3a7.6 7.6 0 0 1-.8-1.9L3 12V9.4l2.2-.4A7.6 7.6 0 0 1 6 7.1L4.7 5.3 6.6 3.4l1.8 1.3a7.6 7.6 0 0 1 1.9-.8L10.7 1.6h2.6l.4 2.3a7.6 7.6 0 0 1 1.9.8l1.8-1.3 1.9 1.9L18 7.1a7.6 7.6 0 0 1 .8 1.9l2.2.4z" fill="#80868b" transform="scale(.92) translate(1,1)"/>'};
   return '<span class="sic"><svg viewBox="0 0 24 24" aria-hidden="true">'+(P[k]||P.documents)+'</svg></span>'}
 const cur=()=>stack[stack.length-1]||null;
 const inTrash=()=>!!(cur()&&cur().id==='__trash__');
 const selEntries=()=>shown.filter(e=>selected.has(e.id));
+// Explorer-style Pin to Quick access: right-click any folder (local, Muse
+// or Google) to keep it in the sidebar. The whole breadcrumb stack is
+// saved, so a pinned nested folder reopens with its path intact, and
+// pinned folders are drop targets like the other sidebar entries.
+let pins=[];try{pins=JSON.parse(localStorage.getItem('pins')||'[]')}catch{pins=[]}
+pins=(Array.isArray(pins)?pins:[]).filter(x=>x&&['local','muse','google'].includes(x.src)&&Array.isArray(x.stack)&&x.stack.length&&x.stack.every(c=>c&&'id' in c&&c.name));
+const pinKey=(src,stk)=>src+'|'+JSON.stringify(stk.length?stk[stk.length-1].id:null);
+const isPinned=(src,stk)=>pins.some(x=>x.src===src&&pinKey(x.src,x.stack)===pinKey(src,stk));
+function togglePin(src,stk){
+  const clean=stk.map(c=>({id:c.id,name:c.name}));
+  if(isPinned(src,clean)){pins=pins.filter(x=>!(x.src===src&&pinKey(x.src,x.stack)===pinKey(src,clean)));toast(t('unpinnedFromQuick'))}
+  else{pins.push({src,stack:clean});toast(t('pinnedToQuick'))}
+  localStorage.setItem('pins',JSON.stringify(pins));renderSide();
+}
+const entryStack=e=>[...stack,{id:source==='muse'?e.rawId:source==='local'?e.path:e.id,name:e.name}];
 
 // ---------- Loading per source ----------
 async function loadEntries(){
@@ -297,10 +336,16 @@ function renderSide(){
   else if(museConnected&&museUsage&&museUsage.quotaBytes)h+='<div class="quota">'+esc(t('storageUsed',{used:fmtSize(museUsage.usageBytes),total:fmtSize(museUsage.quotaBytes)}))+'</div>';
   if(source==='muse')h+='<div class="item'+(inTrash()?' on':'')+'" data-trash="muse" data-drop-trash="muse">'+sideIcon('trash')+'<span>'+esc(t('trashBin'))+'</span></div>';
   h+='<h4>'+esc(t('googleDrive'))+'</h4>';
-  h+='<div class="item'+(source==='google'&&!inTrash()?' on':'')+'" data-go="google" data-drop-src="google" data-drop-id="root" data-drop-name="'+esc(t('googleDrive'))+'">'+sideIcon('cloud')+'<span>'+esc(t('googleDrive'))+(googleConnected?'':' · '+esc(t('notConnected')))+'</span></div>';
+  h+='<div class="item'+(source==='google'&&!inTrash()?' on':'')+'" data-go="google" data-drop-src="google" data-drop-id="root" data-drop-name="'+esc(t('googleDrive'))+'"'+(googleConnected&&googleEmail?' title="'+esc(googleEmail)+'"':'')+'>'+sideIcon('cloud')+'<span>'+esc(t('googleDrive'))+(googleConnected?' ✓ '+esc(t('connected')):' · '+esc(t('notConnected')))+'</span></div>';
   if(googleAbout&&googleAbout.total)h+='<div class="quota">'+esc(t('storageUsed',{used:fmtSize(googleAbout.used),total:fmtSize(googleAbout.total)}))+'</div>';
   if(source==='google')h+='<div class="item'+(inTrash()?' on':'')+'" data-trash="google" data-drop-trash="google">'+sideIcon('trash')+'<span>'+esc(t('trashBin'))+'</span></div>';
   h+='<h4>'+esc(t('quickAccess'))+'</h4>';
+  pins.forEach((pin,i)=>{
+    const last=pin.stack[pin.stack.length-1]||{id:'',name:''};
+    const on=source===pin.src&&!inTrash()&&cur()&&String(cur().id)===String(last.id);
+    const tip=pin.src==='local'?String(last.id):pin.stack.map(c=>c.name).join(' / ');
+    h+='<div class="item'+(on?' on':'')+'" data-pin="'+i+'" title="'+esc(tip)+'" data-drop-src="'+pin.src+'" data-drop-id="'+esc(last.id==null?'':last.id)+'" data-drop-name="'+esc(last.name)+'">'+sideIcon('pin')+'<span>'+esc(last.name)+'</span></div>';
+  });
   if(localPaths){
     const qa=['desktop','documents','downloads','pictures','music','videos'];
     for(const k of qa)h+='<div class="item'+(source==='local'&&cur()&&cur().id===localPaths[k]?' on':'')+'" data-local="'+esc(localPaths[k])+'" data-name="'+esc(t(k))+'" data-drop-src="local" data-drop-id="'+esc(localPaths[k])+'" data-drop-name="'+esc(t(k))+'">'+sideIcon(k)+'<span>'+esc(t(k))+'</span></div>';
@@ -319,11 +364,47 @@ function renderSide(){
     go(src,[{id:src==='muse'?null:'root',name:t(src==='muse'?'museDrive':'googleDrive')},{id:'__trash__',name:t('trashBin')}]);
   });
   s.querySelectorAll('[data-local]').forEach(el=>el.onclick=()=>go('local',[{id:el.dataset.local,name:el.dataset.name}]));
+  s.querySelectorAll('[data-pin]').forEach(el=>{
+    const pin=pins[+el.dataset.pin];
+    const open=()=>{
+      if(pin.src==='muse'&&!museConnected)return openSettings();
+      if(pin.src==='google'&&!googleConnected)return openSettings();
+      go(pin.src,JSON.parse(JSON.stringify(pin.stack)));
+    };
+    el.onclick=open;
+    el.oncontextmenu=ev=>{ev.preventDefault();showMenu(ev.clientX,ev.clientY,[
+      {label:t('open'),fn:open},
+      {label:t('unpinFromQuick'),fn:()=>togglePin(pin.src,pin.stack)}])};
+  });
   bindSidebarDrops(s);
 }
 function renderAddr(){
   $('addr').innerHTML=stack.map((c,i)=>'<span data-i="'+i+'">'+esc(c.name)+'</span>').join('<span>›</span>');
-  $('addr').querySelectorAll('span[data-i]').forEach(el=>el.onclick=()=>go(source,stack.slice(0,+el.dataset.i+1)));
+  $('addr').querySelectorAll('span[data-i]').forEach(el=>{
+    el.onclick=()=>go(source,stack.slice(0,+el.dataset.i+1));
+    // Breadcrumb folders are drop targets too, like Explorer's address
+    // bar: drag items onto an ancestor folder to move them up (Ctrl-drag
+    // copies), or drop files from Explorer to copy/upload there.
+    const c=stack[+el.dataset.i];
+    if(!c||c.id==='__trash__')return;
+    el.addEventListener('dragover',ev=>{
+      const types=[...(ev.dataTransfer.types||[])];
+      if(!types.includes('Files')&&!types.includes('text/musedrive'))return;
+      ev.preventDefault();ev.stopPropagation();
+      ev.dataTransfer.dropEffect=(ev.ctrlKey||ev.metaKey)||types.includes('Files')?'copy':'move';
+      el.classList.add('drop');
+    });
+    el.addEventListener('dragleave',()=>el.classList.remove('drop'));
+    el.addEventListener('drop',async ev=>{
+      ev.preventDefault();ev.stopPropagation();el.classList.remove('drop');
+      // Moving onto the folder already open is a no-op; copying is fine.
+      if(+el.dataset.i===stack.length-1&&!(ev.ctrlKey||ev.metaKey)&&!ev.dataTransfer.files.length)return;
+      const dest=source==='local'?{id:c.id,path:c.id,name:c.name,isDir:true}
+        :source==='google'?{id:c.id,name:c.name,isDir:true}
+        :{id:c.id==null?null:'f'+c.id,rawId:c.id==null?null:c.id,name:c.name,isDir:true};
+      await dropInto(ev,dest);
+    });
+  });
   $('backBtn').disabled=histIdx<=0;$('fwdBtn').disabled=histIdx>=history.length-1;
   $('upBtn').disabled=stack.length<=1;
   $('search').placeholder=t('searchPh');
@@ -404,6 +485,7 @@ function editAddress(){
   });
 }
 function cmdBtn(label,fn,dis){return '<button data-cmd="'+label+'" '+(dis?'disabled':'')+'>'+esc(t(label))+'</button>'}
+function toggleDetailsPane(){detailsPane=!detailsPane;localStorage.setItem('detailsPane',detailsPane?'1':'0');renderDetails();renderCmd()}
 function renderCmd(){
   const n=selected.size,one=n===1;
   $('cmd').innerHTML=
@@ -414,9 +496,10 @@ function renderCmd(){
     '<div class="sp"></div>'+
     '<button data-cmd="sort">'+esc(t('sort'))+': '+esc(t('sort'+sortKey[0].toUpperCase()+sortKey.slice(1)))+(sortAsc?' ↑':' ↓')+'</button>'+
     '<button data-cmd="view">'+esc(t('view'))+': '+esc(t('view'+viewMode[0].toUpperCase()+viewMode.slice(1)))+'</button>'+
+    '<button data-cmd="detailsPane" aria-pressed="'+detailsPane+'" title="Alt+Shift+P">'+esc(t('details'))+'</button>'+
     '<button data-cmd="settings">'+sideIcon('gear')+' '+esc(t('settings'))+'</button>';
   const acts={newFolder:doNewFolder,upload:doUpload,cut:doCut,copy:doCopy,paste:doPaste,rename:startRename,
-    del:()=>doDelete(false),restore:doRestore,emptyTrash:doEmptyTrash,download:doDownload,settings:openSettings,
+    del:()=>doDelete(false),detailsPane:toggleDetailsPane,restore:doRestore,emptyTrash:doEmptyTrash,download:doDownload,settings:openSettings,
     sort:e=>showMenu(e.clientX,e.clientY,['name','date','size','type'].map(k=>({label:(sortKey===k?(sortAsc?'↑ ':'↓ '):'')+t('sort'+k[0].toUpperCase()+k.slice(1)),fn:()=>setSort(k)}))),
     view:e=>showMenu(e.clientX,e.clientY,['grid','list','details'].map(k=>({label:t('view'+k[0].toUpperCase()+k.slice(1)),fn:()=>{viewMode=k;localStorage.setItem('view',k);renderAll()}})))};
   $('cmd').querySelectorAll('button').forEach(b=>b.onclick=e=>acts[b.dataset.cmd]&&acts[b.dataset.cmd](e));
@@ -452,7 +535,11 @@ function selSummary(sel){
     size:files.reduce((a,e)=>a+(e.size||0),0)};
 }
 function renderDetails(){
-  const d=$('details'),sel=selEntries();
+  const d=$('details');
+  d.classList.toggle('hidden',!detailsPane);
+  d.setAttribute('aria-hidden',String(!detailsPane));
+  if(!detailsPane)return;
+  const sel=selEntries();
   if(sel.length>1){
     const m=selSummary(sel);
     d.innerHTML='<div class="big">'+folderSvg()+'</div><h3>'+esc(t('selected',{n:sel.length}))+'</h3><table>'+
@@ -559,6 +646,9 @@ function itemMenu(e){
   if(source!=='local'&&!e.isDir)items.push({label:t('download'),fn:doDownload});
   if(source==='local')items.push({label:t('showInFolder'),fn:()=>api.showInFolder(e.path)});
   items.push({label:t('copyPath'),fn:doCopyPath});
+  if(e.isDir&&!inTrash()&&selected.size===1)
+    items.push({label:isPinned(source,entryStack(e))?t('unpinFromQuick'):t('pinToQuick'),
+      fn:()=>togglePin(source,entryStack(e))});
   if(!inTrash()){
     items.push({label:t('cut'),fn:doCut},{label:t('copy'),fn:doCopy},
       {label:t('rename'),fn:startRename,disabled:selected.size!==1});
@@ -578,6 +668,8 @@ $('view').addEventListener('contextmenu',ev=>{
     {label:t('invertSelection'),fn:invertSelection,disabled:!shown.length},
     ...(inTrash()?[{label:t('emptyTrash'),fn:doEmptyTrash,disabled:!entries.length}]:[]),
     {label:t('copyPath'),fn:doCopyFolderPath},
+    ...(!inTrash()&&cur()?[{label:isPinned(source,stack)?t('unpinFromQuick'):t('pinToQuick'),
+      fn:()=>togglePin(source,stack)}]:[]),
     {label:t('refresh'),fn:refresh}]);
 });
 $('view').addEventListener('click',ev=>{if(!ev.target.closest('.entry'))selectOnly(null)});
@@ -639,15 +731,15 @@ async function sidebarDrop(ev,el){
   const list=entries.filter(e=>drag.ids.includes(e.id));
   const dest=targetSrc==='local'?{id:targetId,path:targetId,name:targetName,isDir:true}
     :targetSrc==='google'?{id:targetId,name:targetName,isDir:true}
-    :{id:targetId?'f'+targetId:null,rawId:targetId||null,name:targetName,isDir:true};
+    :{id:targetId?'f'+targetId:null,rawId:targetId?(/^\d+$/.test(targetId)?Number(targetId):targetId):null,name:targetName,isDir:true};
   const intoSelf=list.some(e=>e.isDir&&(
     (targetSrc==='local'&&(e.path===targetId||targetId.startsWith(e.path.replace(/[\\/]+$/,'')+'\\')||targetId.startsWith(e.path.replace(/[\\/]+$/,'')+'/')))||
     (targetSrc==='google'&&e.id===targetId)||
-    (targetSrc==='muse'&&targetId&&e.rawId===targetId)));
+    (targetSrc==='muse'&&targetId&&String(e.rawId)===targetId)));
   if(intoSelf){toast(t('copyIntoSelf'));return}
   const here=targetSrc==='local'?cur()&&cur().id===targetId
     :targetSrc==='google'?cur()&&cur().id===targetId
-    :!targetId&&cur()&&cur().id===null;
+    :cur()&&String(cur().id==null?'':cur().id)===targetId;
   if(here&&!(ev.ctrlKey||ev.metaKey))return;
   if(ev.ctrlKey||ev.metaKey)await copyIds(drag.ids,dest);
   else await moveIds(drag.ids,dest);
@@ -1020,6 +1112,7 @@ document.addEventListener('keydown',ev=>{
   else if(((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='l')||(ev.altKey&&!ev.shiftKey&&k.toLowerCase()==='d')){ev.preventDefault();editAddress()}
   else if(ev.shiftKey&&(k==='D'||k==='d')){ev.preventDefault();doDelete(true)}
   else if(k==='Delete')doDelete(ev.shiftKey);
+  else if(ev.altKey&&ev.shiftKey&&k.toLowerCase()==='p'){ev.preventDefault();toggleDetailsPane()}
   else if(k==='F2')startRename();
   else if(k==='Enter'&&selected.size===1)openEntry(selEntries()[0]);
   else if(k==='Backspace'||(ev.altKey&&k==='ArrowLeft'))$('backBtn').click();
@@ -1115,10 +1208,10 @@ async function openSettings(){
   $('museConnectBtn').onclick=()=>guard(async()=>{await api.museConnect()});
   $('spaceGuideBtn').onclick=()=>api.openExternal('https://github.com/asmond-lab/muse-drive#install-the-muse-drive-space');
   const md=$('museDiscBtn');if(md)md.onclick=()=>guard(async()=>{
-    await api.museDisconnect();museConnected=false;museData=null;openSettings();renderAll()});
+    await api.museDisconnect();museConnected=false;museData=null;museConnState='';museConnReason='';museConnDetail='';openSettings();renderAll()});
   $('gConnectBtn').onclick=()=>guard(async()=>{await api.googleConnect()});
   const gd=$('gDiscBtn');if(gd)gd.onclick=()=>guard(async()=>{
-    await api.googleDisconnect();googleConnected=false;googleEmail='';googleAbout=null;openSettings();renderAll()});
+    await api.googleDisconnect();googleConnected=false;googleEmail='';googleAbout=null;googleConnState='';googleConnReason='';googleConnDetail='';openSettings();renderAll()});
   $('settingsBox').querySelectorAll('[data-lang]').forEach(b=>b.onclick=()=>{
     lang=b.dataset.lang;localStorage.setItem('lang',lang);api.setLang(lang);
     document.documentElement.lang=lang;openSettings();renderAll();
@@ -1130,7 +1223,11 @@ $('settingsModal').addEventListener('click',e=>{if(e.target.id==='settingsModal'
 api.onDownloadDone(p=>toast(t('downloadDone',{p})));
 api.onUpdateStatus(m=>toast(m));
 api.onGoogleConnected(async(d)=>{
-  googleConnected=true;googleEmail=(d&&d.email)||'';
+  // Clear any earlier failed/waiting state, like the Muse handler does,
+  // so Settings never shows a stale "could not connect" under a
+  // connected Google Drive.
+  googleConnected=true;googleConnState='connected';googleConnReason='';googleConnDetail='';
+  googleEmail=(d&&d.email)||'';
   googleAbout=await api.googleAbout().catch(()=>null);
   $('settingsModal').style.display='none';
   toast(t('googleDrive')+': '+t('connected'));
@@ -1165,7 +1262,7 @@ api.onGoogleConnectStatus(d=>{
 });
 api.onMuseNoSpace(()=>{museConnState='installing';openSettings();toast(t('museNoSpaceTitle'))});
 api.onMuseConnected(async(d)=>{
-  museConnected=true;museConnState='connected';museConnReason='';
+  museConnected=true;museConnState='connected';museConnReason='';museConnDetail='';
   if(d&&d.quotaBytes)museUsage={usageBytes:d.usageBytes,quotaBytes:d.quotaBytes};
   $('settingsModal').style.display='none';
   toast(t('museDrive')+': '+t('connected'));
