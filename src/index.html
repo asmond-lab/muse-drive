@@ -100,8 +100,10 @@ let source='local';
 let stack=[];
 let entries=[],shown=[],selected=new Set(),anchor=null,focusId=null,clip=null;
 let detailsPane=localStorage.getItem('detailsPane')!=='0';
-let viewMode=localStorage.getItem('view')||'grid',sortKey=['name','date','size','type'].includes(localStorage.getItem('sortKey'))?localStorage.getItem('sortKey'):'name',sortAsc=localStorage.getItem('sortAsc')!=='0',query='';
+let viewMode=['grid','list','details'].includes(localStorage.getItem('view'))?localStorage.getItem('view'):'grid',sortKey=['name','date','size','type'].includes(localStorage.getItem('sortKey'))?localStorage.getItem('sortKey'):'name',sortAsc=localStorage.getItem('sortAsc')!=='0',query='';
 function setSort(k){if(sortKey===k)sortAsc=!sortAsc;else{sortKey=k;sortAsc=true}localStorage.setItem('sortKey',sortKey);localStorage.setItem('sortAsc',sortAsc?'1':'0');renderAll()}
+// Explorer-style view switching (Ctrl+Shift+1/2/3): grid, list, details.
+function setViewMode(k){if(!['grid','list','details'].includes(k))return;viewMode=k;localStorage.setItem('view',k);renderAll()}
 let gridSize=Math.min(168,Math.max(72,+localStorage.getItem('gridSize')||104));
 function setGridSize(px){gridSize=Math.min(168,Math.max(72,Math.round(px/8)*8));
   localStorage.setItem('gridSize',gridSize);
@@ -246,6 +248,18 @@ function openRoot(src){
   if(src==='muse')return go('muse',[{id:null,name:t('museDrive')}]);
   if(src==='google')return go('google',[{id:'root',name:t('googleDrive')}]);
   return go('local',[{id:localPaths.home,name:t('homeFolder')}]);
+}
+// Explorer-tab-style drive switching (Ctrl+Tab / Ctrl+Shift+Tab): cycle
+// Muse Drive -> Google Drive -> this PC in sidebar order, skipping drives
+// that are not connected yet (same guard as clicking them in the sidebar,
+// so it never dumps the user into a broken empty drive or settings).
+function cycleDrive(dir){
+  const drives=['muse','google','local'].filter(src=>
+    src==='local'||(src==='muse'?museConnected:googleConnected));
+  if(drives.length<2)return;
+  const i=drives.indexOf(source);
+  openRoot(drives[(i+dir+drives.length)%drives.length]);
+  $('view').focus();
 }
 // Explorer behaviour: folders navigate, local files open in their default
 // app (double-click / Enter / Open), cloud files preview in-app since they
@@ -486,6 +500,9 @@ function editAddress(){
 }
 function cmdBtn(label,fn,dis){return '<button data-cmd="'+label+'" '+(dis?'disabled':'')+'>'+esc(t(label))+'</button>'}
 function toggleDetailsPane(){detailsPane=!detailsPane;localStorage.setItem('detailsPane',detailsPane?'1':'0');renderDetails();renderCmd()}
+// Explorer-style Properties (Alt+Enter / context menu): always show the
+// details pane for the current selection instead of toggling it away.
+function showProperties(){if(!detailsPane){detailsPane=true;localStorage.setItem('detailsPane','1')}renderDetails();renderCmd();$('details').scrollTop=0}
 function renderCmd(){
   const n=selected.size,one=n===1;
   $('cmd').innerHTML=
@@ -501,7 +518,7 @@ function renderCmd(){
   const acts={newFolder:doNewFolder,upload:doUpload,cut:doCut,copy:doCopy,paste:doPaste,rename:startRename,
     del:()=>doDelete(false),detailsPane:toggleDetailsPane,restore:doRestore,emptyTrash:doEmptyTrash,download:doDownload,settings:openSettings,
     sort:e=>showMenu(e.clientX,e.clientY,['name','date','size','type'].map(k=>({label:(sortKey===k?(sortAsc?'↑ ':'↓ '):'')+t('sort'+k[0].toUpperCase()+k.slice(1)),fn:()=>setSort(k)}))),
-    view:e=>showMenu(e.clientX,e.clientY,['grid','list','details'].map(k=>({label:t('view'+k[0].toUpperCase()+k.slice(1)),fn:()=>{viewMode=k;localStorage.setItem('view',k);renderAll()}})))};
+    view:e=>showMenu(e.clientX,e.clientY,['grid','list','details'].map(k=>({label:(viewMode===k?'✓ ':'')+t('view'+k[0].toUpperCase()+k.slice(1)),fn:()=>setViewMode(k)})))};
   $('cmd').querySelectorAll('button').forEach(b=>b.onclick=e=>acts[b.dataset.cmd]&&acts[b.dataset.cmd](e));
 }
 function renderItems(){
@@ -650,11 +667,12 @@ function itemMenu(e){
     items.push({label:isPinned(source,entryStack(e))?t('unpinFromQuick'):t('pinToQuick'),
       fn:()=>togglePin(source,entryStack(e))});
   if(!inTrash()){
-    items.push({label:t('cut'),fn:doCut},{label:t('copy'),fn:doCopy},
+    items.push({label:t('cut'),fn:doCut},{label:t('copy'),fn:doCopy},{label:t('duplicate'),fn:doDuplicate},
       {label:t('rename'),fn:startRename,disabled:selected.size!==1});
   }else items.push({label:t('restore'),fn:doRestore});
   items.push({label:inTrash()?t('deleteForever'):t('trash'),fn:()=>doDelete(false)});
   if(!inTrash())items.push({label:t('deleteForever'),fn:()=>doDelete(true)});
+  items.push({label:t('details'),fn:showProperties});
   return items;
 }
 $('view').addEventListener('contextmenu',ev=>{
@@ -914,6 +932,19 @@ const doUploadFolder=()=>guard(async()=>{
 });
 function doCut(){if(selected.size){clip={source,items:selEntries().map(e=>({...e})),mode:'cut'};renderItems();renderCmd()}}
 function doCopy(){if(selected.size){clip={source,items:selEntries().map(e=>({...e})),mode:'copy'};renderItems();renderCmd()}}
+// Ctrl+D / context-menu Duplicate: copy the selection into the same folder
+// in one step (local, Muse and Google alike, folders included), then select
+// the fresh copies so they can be renamed or moved right away.
+const doDuplicate=()=>guard(async()=>{
+  if(!selected.size||inTrash())return;
+  const list=selEntries(),before=new Set(entries.map(e=>e.id));
+  if(source==='local')await api.paste(list.map(e=>e.path),cur().id,'copy');
+  else await copyEntries(list,cur().id);
+  await refresh();
+  const fresh=shown.filter(e=>!before.has(e.id));
+  if(fresh.length){selected=new Set(fresh.map(e=>e.id));anchor=fresh[0].id;focusId=fresh[0].id;
+    renderItems();renderCmd();renderDetails();renderStatus();scrollFocus()}
+});
 // Pasting a folder into itself or one of its subfolders can never finish:
 // the current breadcrumb stack shows the ancestry, so check against it.
 function pasteIntoSelf(list){
@@ -1101,11 +1132,15 @@ document.addEventListener('keydown',ev=>{
     return;
   }
   const k=ev.key;
-  if((ev.ctrlKey||ev.metaKey)&&k==='0'){ev.preventDefault();setGridSize(104)}
+  if((ev.ctrlKey||ev.metaKey)&&k==='Tab'){ev.preventDefault();cycleDrive(ev.shiftKey?-1:1)}
+  else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&['Digit1','Digit2','Digit3'].includes(ev.code)){ev.preventDefault();setViewMode(['grid','list','details'][+ev.code.slice(-1)-1])}
+  else if((ev.ctrlKey||ev.metaKey)&&k==='0'){ev.preventDefault();setGridSize(104)}
+  else if((ev.ctrlKey||ev.metaKey)&&(k==='='||k==='+'||k==='-'||k==='_')){ev.preventDefault();if(viewMode!=='grid')setViewMode('grid');setGridSize(gridSize+((k==='='||k==='+')?8:-8))}
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='a'){ev.preventDefault();selected=new Set(shown.map(e=>e.id));renderItems();renderCmd();renderDetails();renderStatus()}
   else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&k.toLowerCase()==='c'){ev.preventDefault();doCopyPath()}
   else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&k.toLowerCase()==='n'){ev.preventDefault();if(!inTrash())doNewFolder()}
   else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&k.toLowerCase()==='i'){ev.preventDefault();invertSelection()}
+  else if((ev.ctrlKey||ev.metaKey)&&!ev.shiftKey&&k.toLowerCase()==='d'){ev.preventDefault();doDuplicate()}
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='c')doCopy();
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='x')doCut();
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='v')doPaste();
@@ -1114,6 +1149,7 @@ document.addEventListener('keydown',ev=>{
   else if(k==='Delete')doDelete(ev.shiftKey);
   else if(ev.altKey&&ev.shiftKey&&k.toLowerCase()==='p'){ev.preventDefault();toggleDetailsPane()}
   else if(k==='F2')startRename();
+  else if(ev.altKey&&k==='Enter'&&selected.size){ev.preventDefault();showProperties()}
   else if(k==='Enter'&&selected.size===1)openEntry(selEntries()[0]);
   else if(k==='Backspace'||(ev.altKey&&k==='ArrowLeft'))$('backBtn').click();
   else if(ev.altKey&&k==='ArrowRight')$('fwdBtn').click();
@@ -1177,7 +1213,7 @@ document.addEventListener('auxclick',ev=>{if(ev.button===3||ev.button===4)ev.pre
 $('view').addEventListener('wheel',ev=>{
   if(!ev.ctrlKey&&!ev.metaKey)return;
   ev.preventDefault();
-  if(viewMode!=='grid'){viewMode='grid';localStorage.setItem('view',viewMode);renderAll()}
+  if(viewMode!=='grid')setViewMode('grid');
   setGridSize(gridSize+(ev.deltaY<0?8:-8));
 },{passive:false});
 
