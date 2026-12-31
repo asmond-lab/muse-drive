@@ -80,6 +80,7 @@
 @media(prefers-color-scheme:dark){.pill.ok{background:#12351f;color:#7bd88f}.pill.bad{background:#3d1714;color:#f28b82}}
 .steps{display:flex;align-items:center;gap:6px;margin:10px 0 2px}
 .steps .step{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12.5px;white-space:nowrap}
+.connDetail{color:var(--muted);font-size:12px;word-break:break-all;margin:2px 0 8px}
 .steps .dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
 .steps .step.on{color:var(--text);font-weight:600}.steps .step.on .dot{border-color:var(--accent);color:var(--accent)}
 .steps .step.done{color:#137333}.steps .step.done .dot{border-color:#1a9e54;background:#1a9e54;color:#fff}
@@ -113,6 +114,10 @@ let stack=[];
 let entries=[],shown=[],selected=new Set(),anchor=null,focusId=null,clip=null;
 let detailsPane=localStorage.getItem('detailsPane')!=='0';
 let viewMode=['grid','list','details'].includes(localStorage.getItem('view'))?localStorage.getItem('view'):'grid',sortKey=['name','date','size','type'].includes(localStorage.getItem('sortKey'))?localStorage.getItem('sortKey'):'name',sortAsc=localStorage.getItem('sortAsc')!=='0',query='';
+// Explorer-style "folders first": on by default; turning it off mixes
+// folders in with files by the chosen sort key. Remembered per install.
+let foldersFirst=localStorage.getItem('foldersFirst')!=='0';
+function toggleFoldersFirst(){foldersFirst=!foldersFirst;localStorage.setItem('foldersFirst',foldersFirst?'1':'0');renderAll()}
 function setSort(k){if(sortKey===k)sortAsc=!sortAsc;else{sortKey=k;sortAsc=true}localStorage.setItem('sortKey',sortKey);localStorage.setItem('sortAsc',sortAsc?'1':'0');renderAll()}
 // Explorer-style view switching (Ctrl+Shift+1/2/3): grid, list, details.
 function setViewMode(k){if(!['grid','list','details'].includes(k))return;viewMode=k;localStorage.setItem('view',k);renderAll()}
@@ -124,6 +129,7 @@ let history=[],histIdx=-1;
 let museData=null,googleAbout=null,localPaths=null,localDrives=[];
 let museConnected=false,googleConnected=false,googleEmail='';
 let museConnState='',museConnReason='',museConnDetail='',museUsage=null;
+let loadError=null; // {src,msg}: last folder load failure, shown in place of an empty folder
 let googleConnState='',googleConnReason='',googleConnDetail='';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function toast(m){const el=$('toast');el.textContent=m;el.style.display='block';clearTimeout(el._t);el._t=setTimeout(()=>el.style.display='none',4500)}
@@ -132,7 +138,11 @@ function toast(m){const el=$('toast');el.textContent=m;el.style.display='block';
 const isAuthError=m=>/expired|not connected|401|403|credential|unauthenticated|oauth|login cookie|만료|연결되지|切れ|接続されていません|过期|尚未连接/i.test(m||'');
 // Never show raw Electron IPC errors ("Error invoking remote method ...").
 function cleanErr(e){let m=String((e&&e.message)||e||'').replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/,'');
-  if(isAuthError(m))return source==='google'?t('googleSessionExpired'):t('museSessionExpired');return m}
+  if(isAuthError(m))return source==='google'?t('googleSessionExpired'):t('museSessionExpired');
+  // Legacy/meaningless or runtime text must not reach the user as-is.
+  if(/^(Muse|Google) error \d+$/.test(m)||/Cannot read propert|is not a function|undefined is not/.test(m))
+    return t(source==='google'?'googleRequestFailed':'museRequestFailed',{detail:'bad-response'});
+  return m}
 function fmtSize(n){if(!n)return'0 B';const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+' '+u[i]}
 function fmtDate(ms){if(!ms)return'';const d=new Date(ms);return d.toLocaleDateString(I18N.LOCALES[lang])+' '+d.toLocaleTimeString(I18N.LOCALES[lang],{hour:'2-digit',minute:'2-digit'})}
 // Mac-style SVG icons (inline, no emoji): blue folder, white page with folded
@@ -231,6 +241,8 @@ async function loadEntries(){
     entries=await api.googleList(inTrash()?null:cur().id,inTrash());
   }else if(source==='muse'){
     museData=await api.museAction('getDrive',{});
+    if(!museData||!Array.isArray(museData.files)||!Array.isArray(museData.folders))
+      throw new Error(t('museRequestFailed',{detail:'bad-response'}));
     const fid=inTrash()?null:cur().id;
     const folders=museData.folders.filter(f=>inTrash()?f.trashed:(!f.trashed&&f.parentId===fid));
     const files=museData.files.filter(f=>inTrash()?f.trashed:(!f.trashed&&f.folderId===fid));
@@ -244,15 +256,14 @@ async function loadEntries(){
 async function go(src,newStack,push=true){
   source=src;stack=newStack;selected.clear();anchor=null;focusId=null;query='';$('search').value='';updateSearchClear();
   let ok=true;
-  try{await loadEntries()}catch(e){
+  try{await loadEntries();loadError=null}catch(e){
     ok=false;entries=[];toast(cleanErr(e));
-    // A saved flag is not proof the session still works: if the load fails
-    // with an auth error, stop showing "connected" so the sidebar/settings
-    // point at reconnecting instead of an empty, broken drive.
-    if(isAuthError(e.message)){
-      if(src==='muse'){museConnected=false;museData=null}
-      if(src==='google'){googleConnected=false;googleAbout=null}
-    }
+    loadError={src,msg:cleanErr(e)};
+    // A saved flag is not proof the session still works: if the load fails,
+    // stop showing "connected" so the sidebar/settings point at
+    // reconnecting instead of an empty, broken drive.
+    if(src==='muse'){museConnected=false;museData=null}
+    if(src==='google'){googleConnected=false;googleAbout=null}
   }
   if(push){history=history.slice(0,histIdx+1);history.push({src,stack:JSON.parse(JSON.stringify(stack))});histIdx=history.length-1}
   renderAll();
@@ -368,7 +379,7 @@ function applySortFilter(){
   const nameCmp=new Intl.Collator(I18N.LOCALES[lang]||lang,
     {numeric:true,sensitivity:'base'}).compare;
   shown.sort((a,b)=>{
-    if(a.isDir!==b.isDir)return a.isDir?-1:1;
+    if(foldersFirst&&a.isDir!==b.isDir)return a.isDir?-1:1;
     let r=0;
     if(sortKey==='name')r=nameCmp(a.name,b.name);
     else if(sortKey==='date')r=(a.mtime-b.mtime)||nameCmp(a.name,b.name);
@@ -553,7 +564,7 @@ function renderCmd(){
     '<button data-cmd="settings">'+sideIcon('gear')+' '+esc(t('settings'))+'</button>';
   const acts={newFolder:doNewFolder,upload:doUpload,cut:doCut,copy:doCopy,paste:doPaste,rename:startRename,
     del:()=>doDelete(false),detailsPane:toggleDetailsPane,restore:doRestore,emptyTrash:doEmptyTrash,download:doDownload,settings:openSettings,
-    sort:e=>showMenu(e.clientX,e.clientY,['name','date','size','type'].map(k=>({label:(sortKey===k?(sortAsc?'↑ ':'↓ '):'')+t('sort'+k[0].toUpperCase()+k.slice(1)),fn:()=>setSort(k)}))),
+    sort:e=>showMenu(e.clientX,e.clientY,[...['name','date','size','type'].map(k=>({label:(sortKey===k?(sortAsc?'↑ ':'↓ '):'')+t('sort'+k[0].toUpperCase()+k.slice(1)),fn:()=>setSort(k)})),{label:(foldersFirst?'✓ ':'')+t('foldersFirst'),fn:toggleFoldersFirst}]),
     view:e=>showMenu(e.clientX,e.clientY,['grid','list','details'].map(k=>({label:(viewMode===k?'✓ ':'')+t('view'+k[0].toUpperCase()+k.slice(1)),fn:()=>setViewMode(k)})))};
   $('cmd').querySelectorAll('button').forEach(b=>b.onclick=e=>acts[b.dataset.cmd]&&acts[b.dataset.cmd](e));
 }
@@ -565,6 +576,17 @@ function renderItems(){
   $('head').innerHTML=col('name',t('colName'),'flex:1;padding-left:30px')+col('date',t('colDate'),'width:170px')+col('type',t('colType'),'width:110px')+col('size',t('colSize'),'width:90px;text-align:right');
   $('head').querySelectorAll('button').forEach(b=>b.onclick=ev=>{ev.stopPropagation();setSort(b.dataset.sort);$('view').focus()});
   if(!shown.length){
+    if(loadError&&loadError.src===source&&!query){
+      box.innerHTML='<div id="empty">'+folderSvg()+'<br>'+
+        esc(t('driveLoadFailed',{name:source==='muse'?t('museDrive'):source==='google'?t('googleDrive'):t('thisPC')}))+
+        '<br><span>'+esc(loadError.msg)+'</span><br>'+
+        '<button id="emptyRetry" type="button">'+esc(t('retry'))+'</button>'+
+        (source!=='local'?' <button id="emptyReconnect" type="button">'+esc(t('reconnect'))+'</button>':'')+'</div>';
+      $('emptyRetry').onclick=()=>refresh();
+      const rc=$('emptyReconnect');
+      if(rc)rc.onclick=()=>guard(async()=>{await (source==='muse'?api.museConnect():api.googleConnect())});
+      return;
+    }
     box.innerHTML=query
       ?'<div id="empty">'+folderSvg()+'<br>'+esc(t('noResults',{q:query}))+'<br><button id="emptyClear" type="button">'+esc(t('clearSearch'))+'</button></div>'
       :'<div id="empty">'+folderSvg()+'<br>'+esc(t('empty'))+'</div>';
@@ -601,7 +623,13 @@ function renderDetails(){
       (m.files?'<tr><td>'+esc(t('totalSize'))+'</td><td>'+fmtSize(m.size)+'</td></tr>':'')+'</table>';
     return;
   }
-  if(sel.length!==1){d.innerHTML='<div class="big">'+folderSvg()+'</div><h3>'+esc(cur()?cur().name:'')+'</h3><p>'+esc(t('items',{n:shown.length}))+'</p><p>'+esc(t('helpShortcuts'))+'</p>';return}
+  if(sel.length!==1){
+    // Item info only here; the shortcut list lives in Settings/help.
+    d.innerHTML='<div class="big">'+folderSvg()+'</div><h3>'+esc(cur()?cur().name:'')+'</h3>'+
+      (loadError&&loadError.src===source
+        ?'<p>'+esc(t('driveLoadFailed',{name:source==='muse'?t('museDrive'):source==='google'?t('googleDrive'):t('thisPC')}))+'</p><p>'+esc(loadError.msg)+'</p>'
+        :'<p>'+esc(t('items',{n:shown.length}))+'</p>');
+    return}
   const e=sel[0];
   d.innerHTML='<div class="big">'+icon(e)+'</div><h3>'+esc(e.name)+'</h3><table>'+
     '<tr><td>'+esc(t('colType'))+'</td><td>'+esc(e.isDir?t('folderType'):t('fileType',{ext:(e.ext||'').toUpperCase()}))+'</td></tr>'+
@@ -1347,6 +1375,7 @@ function connCard(o){
     '<p>'+esc(o.setup)+'</p>'+(o.hint?'<p>'+esc(o.hint)+'</p>':'')+
     stepsHtml(o.state,o.connected)+
     (o.state&&o.state!=='connected'?'<p class="connState'+(o.state==='failed'?' bad':'')+'">'+esc(o.stateText)+'</p>':'')+
+    (o.state==='failed'&&o.detail?'<p class="connDetail">'+esc(o.detail)+'</p>':'')+
     (connecting
       ?'<button class="ghost" id="'+o.cancelId+'">'+esc(t('cancel'))+'</button>'
       :'<button id="'+o.connectId+'">'+esc(o.state==='failed'?t('retry'):o.connected?t('reconnect'):t('connect'))+'</button>')+
@@ -1356,13 +1385,13 @@ function connCard(o){
 async function openSettings(){
   $('settingsBox').innerHTML=
     '<h2>'+esc(t('settings'))+'</h2>'+
-    connCard({title:t('museDrive'),connected:museConnected,state:museConnState,
+    connCard({title:t('museDrive'),connected:museConnected,state:museConnState,detail:museConnDetail,
       stateText:museConnText(),setup:t('museSetup'),hint:t('museConnectHint'),
       sub:museConnected&&museUsage&&museUsage.quotaBytes?t('storageUsed',{used:fmtSize(museUsage.usageBytes),total:fmtSize(museUsage.quotaBytes)}):'',
       connectId:'museConnectBtn',cancelId:'museCancelBtn',discId:'museDiscBtn',
       extra:(museConnState==='installing'?'<h4>'+esc(t('museNoSpaceTitle'))+'</h4><p>'+esc(t('museNoSpaceBody'))+'</p>':'')+
         '<button class="ghost" id="spaceGuideBtn">'+esc(t('spaceGuide'))+'</button>'})+
-    connCard({title:t('googleDrive'),connected:googleConnected,state:googleConnState,
+    connCard({title:t('googleDrive'),connected:googleConnected,state:googleConnState,detail:googleConnDetail,
       stateText:googleConnText(),setup:t('googleSetup'),
       sub:googleConnected&&googleEmail?googleEmail:'',
       connectId:'gConnectBtn',cancelId:'gCancelBtn',discId:'gDiscBtn'})+

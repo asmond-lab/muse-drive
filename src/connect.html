@@ -24,10 +24,11 @@
 .step.done{color:var(--ok)}
 .step.done .dot{border-color:var(--ok);background:var(--ok);color:#fff}
 .line{flex:1;height:2px;background:var(--border);border-radius:2px;min-width:14px}
-#status{display:flex;align-items:center;gap:8px;padding:6px 16px 12px;font-size:13px;min-height:34px}
+#status{display:flex;align-items:flex-start;gap:8px;padding:6px 16px 12px;font-size:13px;min-height:34px;line-height:1.45}
+#statusText{word-break:break-word}
 #status.bad{color:var(--bad)}
 #status.good{color:var(--ok);font-weight:600}
-.spin{width:15px;height:15px;flex:none;border-radius:50%;border:2px solid var(--border);
+.spin{width:15px;height:15px;flex:none;margin-top:2px;border-radius:50%;border:2px solid var(--border);
   border-top-color:var(--accent);animation:sp .8s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
 #retryBtn{display:none;background:var(--accent);color:#fff;border:0;border-radius:6px;
@@ -67,7 +68,7 @@ function statusText(state,reason){
   if(state==='opening')return t(service==='google'?'googleOpening':'museOpening');
   return t(service==='google'?'googleSearching':'museSearching');
 }
-function render(state,reason){
+function render(state,reason,detail){
   document.documentElement.lang=lang;
   $('title').textContent=t(service==='google'?'connectTitleGoogle':'connectTitleMuse');
   $('sub').textContent=t(service==='google'?'connectSubtitleGoogle':'connectSubtitleMuse');
@@ -82,7 +83,10 @@ function render(state,reason){
     el.className='step'+(state==='connected'||n<step?' done':n===step&&state!=='failed'&&state!=='cancelled'?' on':'');
     el.querySelector('.dot').textContent=(state==='connected'||n<step)?'✓':String(n);
   });
-  $('statusText').textContent=statusText(state,reason);
+  // On failure, append the diagnostic detail (page + HTTP status) so the
+  // reason is visible in the window itself, not only in Settings behind it.
+  $('statusText').textContent=statusText(state,reason)+
+    (state==='failed'&&detail?' ('+detail+')':'');
   $('status').className=state==='failed'?'bad':state==='connected'?'good':'';
   $('spin').style.display=(state==='failed'||state==='connected'||state==='cancelled')?'none':'block';
   $('retryBtn').style.display=state==='failed'?'block':'none';
@@ -92,8 +96,8 @@ $('cancelBtn').onclick=()=>window.api&&api.cancelConnect(service);
 $('retryBtn').onclick=()=>window.api&&api.retryConnect(service);
 if(window.api&&api.onConnectHeader)api.onConnectHeader(d=>{
   if(d&&d.lang)lang=I18N.normalize(d.lang);
-  render((d&&d.state)||'waiting-login',(d&&d.reason)||'');
+  render((d&&d.state)||'waiting-login',(d&&d.reason)||'',(d&&d.detail)||'');
 });
-render('waiting-login','');
+render('waiting-login','','');
 </script>
 </body></html>

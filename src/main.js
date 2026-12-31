@@ -44,7 +44,9 @@ const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send
 // service's own sign-in page. The window closes itself once the connection
 // is verified against a real listing call; on failure it stays open with
 // the reason and a retry button in the header.
-const CONNECT_HEADER_H = 168;
+// Tall enough for a two-line subtitle plus a wrapped failure reason and
+// its diagnostic detail; at 168 the failed state could clip.
+const CONNECT_HEADER_H = 196;
 function createConnectWindow(service, partition, title) {
   const bg = nativeTheme.shouldUseDarkColors ? '#2b2b2b' : '#ffffff';
   if (typeof BaseWindow === 'function' && typeof WebContentsView === 'function') {
@@ -75,9 +77,10 @@ function createConnectWindow(service, partition, title) {
       close: () => { if (!bw.isDestroyed()) bw.close(); },
       isDestroyed: () => bw.isDestroyed(),
       on: (ev, cb) => bw.on(ev, cb),
-      setHeader: (state, reason) => {
+      setHeader: (state, reason, detail) => {
         if (!header.webContents.isDestroyed())
-          header.webContents.send('connect-header', { service, state, reason: reason || '', lang });
+          header.webContents.send('connect-header',
+            { service, state, reason: reason || '', detail: detail || '', lang });
       }
     };
     return obj;
@@ -277,8 +280,21 @@ ipcMain.handle('google-disconnect', async () => {
   return true;
 });
 const GOOGLE_ORIGIN = 'https://drive.google.com';
-function googleAuthError() {
-  const e = new Error(t('googleSessionExpired')); e.auth = true; return e;
+function googleAuthError(status) {
+  const e = new Error(t('googleSessionExpired')); e.auth = true;
+  if (status) e.status = status;
+  return e;
+}
+// Language-neutral diagnostic token for a failed verification call (HTTP
+// status or a network error code, never a credential or URL query), shown
+// next to the failure reason so a screenshot says why connecting failed.
+function verifyToken(e) {
+  if (e && e.detail) return e.detail;
+  if (e && e.message === 'unexpected') return 'bad-response';
+  if (e && e.status) return 'HTTP ' + e.status;
+  const code = e && ((e.cause && e.cause.code) || e.code);
+  if (code && /^[A-Z0-9_]+$/.test(code)) return code;
+  return 'network';
 }
 async function googleAuthHeaders() {
   // All session cookies for Google domains, not just ones a drive.google.com
@@ -339,16 +355,23 @@ async function gApiRaw(pathname, opts = {}, retry = true) {
     googleKey = '';
     if (await googleRefreshKey()) return gApiRaw(pathname, opts, false);
   }
+  const text = opts.raw ? '' : await r.text();
+  let j = null; try { j = JSON.parse(text); } catch {}
   if (!r.ok) {
-    const j = await r.json().catch(() => ({}));
-    const msg = (j.error && (j.error.message || j.error)) || '';
+    const msg = (j && j.error && (j.error.message || j.error)) || '';
     // Never surface Google's raw credential error to the user.
     if (r.status === 401 || r.status === 403 ||
-        /authentication credential|unauthenticated|login required|invalid credentials/i.test(msg))
-      throw googleAuthError();
-    throw new Error(t('driveRequestFailed'));
+        /authentication credential|unauthenticated|login required|invalid credentials/i.test(String(msg)))
+      throw googleAuthError(r.status);
+    const err = new Error(t('googleRequestFailed', { detail: 'HTTP ' + r.status }));
+    err.status = r.status; err.detail = 'HTTP ' + r.status; throw err;
   }
-  return opts.raw ? r : r.json().catch(() => ({}));
+  if (opts.raw) return r;
+  // A 200 that is not JSON is a sign-in/app page, not Drive data: treat it
+  // as an expired session so the caller reopens sign-in and retries,
+  // instead of silently returning {} and showing an empty drive.
+  if (!j || typeof j !== 'object') throw googleAuthError(r.status);
+  return j;
 }
 let googleRefreshPromise = null;
 async function gApi(pathname, opts = {}) {
@@ -513,12 +536,13 @@ function startGoogleConnect() {
   myWin.loadURL('https://drive.google.com/drive/my-drive');
   const deadline = Date.now() + 10 * 60 * 1000;
   let finished = false, busy = false, driveOpenSince = 0, lastState = '', lastDetail = '';
+  let lastVerify = '';
   const setState = (state, reason, detail) => {
     detail = detail || '';
     if (state === lastState && detail === lastDetail && !reason) return;
     lastState = state; lastDetail = detail;
     send('google-connect-status', { state, reason: reason || '', detail });
-    myWin.setHeader(state, reason);
+    myWin.setHeader(state, reason, detail);
   };
   const settle = ok => { if (googleConnectSettle) { googleConnectSettle(ok); googleConnectSettle = null; } };
   const finish = () => {
@@ -544,11 +568,12 @@ function startGoogleConnect() {
       const probes = await probeFrames(myWin.webContents);
       const main = probes[0] || { url: '', text: '' };
       let u = null; try { u = new URL(main.url); } catch {}
-      const detail = u ? u.hostname + u.pathname : '';
+      const baseDetail = u ? u.hostname + u.pathname : '';
+      const detail = lastVerify ? baseDetail + ' · ' + lastVerify : baseDetail;
       const onLogin = !u || /accounts\.google|ServiceLogin|signin/i.test(main.url) || main.hasPassword;
       const driveOpen = !!u && u.hostname === 'drive.google.com' && !onLogin &&
         /My Drive|내 드라이브|マイドライブ|我的云端硬盘|Google Drive/.test(main.title + ' ' + main.text);
-      if (onLogin && !driveOpen) { driveOpenSince = 0; setState('waiting-login', '', detail); return; }
+      if (onLogin && !driveOpen) { driveOpenSince = 0; lastVerify = ''; setState('waiting-login', '', baseDetail); return; }
       setState(driveOpen ? 'opening' : 'searching', '', detail);
       // Connected only when a real Drive call verifies the session. The
       // open Drive screen alone proved nothing: it marked accounts
@@ -556,10 +581,14 @@ function startGoogleConnect() {
       try {
         const about = await googleAbout({ internal: true });
         if (about && (about.email || about.total || S().googleRootId)) { finish(); return; }
-      } catch {}
+        lastVerify = 'empty-response';
+      } catch (e) { lastVerify = verifyToken(e); }
       if (driveOpen) {
         if (!driveOpenSince) driveOpenSince = Date.now();
-        else if (Date.now() - driveOpenSince > 45000) fail('verify');
+        else if (Date.now() - driveOpenSince > 45000) {
+          lastDetail = lastVerify ? baseDetail + ' · ' + lastVerify : baseDetail;
+          fail('verify');
+        }
       }
     } catch {} finally { busy = false; }
   }, 2000);
@@ -589,6 +618,31 @@ ipcMain.handle('muse-disconnect', async () => {
 // not make a live sign-in session look expired: try with it, then without
 // it, always sending the session cookies (credentials:'include' — without
 // it, a main-process fetch sends no cookies at all and every call 401s).
+// The space client (space/client/src/api.ts) POSTs {action, args} to
+// ./actions. Accept every plausible success envelope — {data}, {result},
+// {ok:true,data}, or the payload itself — instead of assuming one shape.
+// A 200 whose body is HTML or not JSON means the saved endpoint/session
+// no longer reaches the actions handler (sign-in page or stale endpoint);
+// that must trigger reconnect-and-retry, not a dead-end "Muse error 200".
+function unwrapMuse(j) {
+  if (!j || typeof j !== 'object') return { ok: false, shape: 'non-json' };
+  if (j.error) {
+    const m = typeof j.error === 'string' ? j.error
+      : (j.error.message || j.error.code || '');
+    return { ok: false, shape: 'error-field', message: String(m || '') };
+  }
+  if ('data' in j) return { ok: true, data: j.data };
+  if ('result' in j) return { ok: true, data: j.result };
+  return { ok: true, data: j };
+}
+function museShapeToken(status, shape, j) {
+  let tok = 'HTTP ' + status + ' · ' + shape;
+  if (j && typeof j === 'object') {
+    const keys = Object.keys(j).filter(k => /^[A-Za-z0-9_]+$/.test(k)).slice(0, 6);
+    if (keys.length) tok += ' · ' + keys.join(',');
+  }
+  return tok;
+}
 async function museCallRaw(action, args, endpoint, assertion) {
   const variants = assertion ? [assertion, ''] : [''];
   let last = null;
@@ -598,14 +652,20 @@ async function museCallRaw(action, args, endpoint, assertion) {
       headers: { 'content-type': 'application/json',
         Cookie: await cookieHeader(museSession(), url),
         Origin: 'https://muse.ai', Referer: 'https://muse.ai/' },
-      body: JSON.stringify({ action, args: args || {}, actionCallId: crypto.randomUUID() }) });
-    const j = await r.json().catch(() => null);
-    if (r.ok && j && !j.error) {
+      body: JSON.stringify({ action, args: args || {} }) });
+    const text = await r.text();
+    let j = null; try { j = JSON.parse(text); } catch {}
+    const shape = j ? null
+      : ((r.headers.get('content-type') || '').includes('text/html') ||
+         /^\s*</.test(text) ? 'html' : 'non-json');
+    const un = shape ? { ok: false, shape } : unwrapMuse(j);
+    if (r.ok && un.ok) {
       if (a !== (S().museAssertion || '')) { S().museAssertion = a; saveS(); }
-      return { ok: true, data: j.data };
+      return { ok: true, data: un.data };
     }
-    last = { ok: false, status: r.status,
-      message: (j && (j.error && (j.error.message || j.error))) || ('Muse error ' + r.status) };
+    last = { ok: false, status: r.status, shape: un.shape || 'http',
+      detail: museShapeToken(r.status, un.shape || 'http', j),
+      message: un.message || '' };
     if (r.status !== 401 && r.status !== 403) break;
   }
   return last;
@@ -613,22 +673,42 @@ async function museCallRaw(action, args, endpoint, assertion) {
 let museRefreshPromise = null;
 async function museCall(action, args, opts = {}) {
   const endpoint = S().museEndpoint;
+  let last = null;
   if (endpoint) {
     const r = await museCallRaw(action, args, endpoint, S().museAssertion || '');
     if (r.ok) return r.data;
-    if (r.status !== 401 && r.status !== 403) throw new Error(r.message);
-    if (opts.internal) throw new Error(t('museSessionExpired'));
+    last = r;
+    // A real action-level error (JSON error field on a non-auth status) is
+    // the space answering: surface it, reconnecting would not help.
+    const reconnectable = r.status === 401 || r.status === 403 ||
+      r.shape === 'html' || r.shape === 'non-json';
+    if (!reconnectable) {
+      const err = new Error(r.message ||
+        t('museRequestFailed', { detail: r.detail }));
+      err.status = r.status; err.detail = r.detail; throw err;
+    }
+    if (opts.internal) {
+      const err = new Error(t('museSessionExpired'));
+      err.status = r.status; err.detail = r.detail; throw err;
+    }
   } else if (opts.internal) throw new Error(t('museNotConnected'));
-  // Auth failed (or never connected): reopen the sign-in window, let the
-  // user sign in again if needed, re-verify getDrive there, then retry the
-  // original call once instead of stranding them on an "expired" error.
+  // Auth failed, the saved endpoint answered with a page instead of action
+  // JSON (the old "Muse error 200"), or never connected: reopen the in-app
+  // sign-in, rediscover/re-verify the space there, then retry the original
+  // call once. If that still fails, the connect window stays open with the
+  // reason and a retry button, and this error names the response shape.
   museRefreshPromise ??= startMuseConnect().finally(() => { museRefreshPromise = null; });
   const reconnected = await museRefreshPromise.catch(() => false);
   if (reconnected && S().museEndpoint) {
     const r = await museCallRaw(action, args, S().museEndpoint, S().museAssertion || '');
     if (r.ok) return r.data;
+    last = r;
   }
-  throw new Error(t('museSessionExpired'));
+  const err = new Error(last
+    ? t('museRequestFailed', { detail: last.detail })
+    : t('museSessionExpired'));
+  if (last) { err.status = last.status; err.detail = last.detail; }
+  throw err;
 }
 ipcMain.handle('muse-action', (_e, action, args) => museCall(action, args));
 async function museUploadOne(p, folderId, state) {
@@ -655,7 +735,7 @@ ipcMain.handle('muse-download', async (_e, name, url) => {
   if (!url) throw new Error(t('noDownloadUrl'));
   const r = await museSession().fetch(url, { credentials: 'include',
     headers: { Cookie: await cookieHeader(museSession(), url) } });
-  if (!r.ok) throw new Error(t('driveRequestFailed'));
+  if (!r.ok) throw new Error(t('museRequestFailed', { detail: 'HTTP ' + r.status }));
   return saveDownload(name, Buffer.from(await r.arrayBuffer()));
 });
 ipcMain.handle('muse-preview', async (_e, name, url) => {
@@ -715,12 +795,13 @@ function startMuseConnect() {
   let signedInAt = 0, installSent = false, installAttempts = 0, lastInstallFailAt = 0;
   let installFailed = false, finished = false, busy = false;
   let spaceOpenTicks = 0, lastClickAt = 0, lastState = '', lastDetail = '';
+  let lastVerify = '';
   const setState = (state, reason, detail) => {
     detail = detail || '';
     if (state === lastState && detail === lastDetail && !reason) return;
     lastState = state; lastDetail = detail;
     send('muse-connect-status', { state, reason: reason || '', detail });
-    myWin.setHeader(state, reason);
+    myWin.setHeader(state, reason, detail);
   };
   const finish = (usage) => {
     if (usage) { S().museUsageBytes = usage.usageBytes; S().museQuotaBytes = usage.quotaBytes; }
@@ -740,7 +821,8 @@ function startMuseConnect() {
       const probes = await probeFrames(myWin.webContents);
       const main = probes[0] || { url: '', text: '' };
       let mainUrl = null; try { mainUrl = new URL(main.url); } catch {}
-      const detail = mainUrl ? mainUrl.hostname + mainUrl.pathname : '';
+      const baseDetail = mainUrl ? mainUrl.hostname + mainUrl.pathname : '';
+      const detail = lastVerify ? baseDetail + ' · ' + lastVerify : baseDetail;
       // Space-open signals: a frame whose URL/title/text is the Drive space,
       // or a frame that already called its ./actions endpoint.
       const spaceFrames = probes.filter(p => {
@@ -757,7 +839,7 @@ function startMuseConnect() {
       // Reset the clock while signed out: a stale signedInAt would make the
       // 60s "space missing" check fire immediately after a later sign-in,
       // before the sidebar has had a fair chance to show Muse Drive.
-      if (!signedIn) { spaceOpenTicks = 0; signedInAt = 0; setState('waiting-login', '', detail); return; }
+      if (!signedIn) { spaceOpenTicks = 0; signedInAt = 0; lastVerify = ''; setState('waiting-login', '', baseDetail); return; }
       if (!signedInAt) signedInAt = Date.now();
 
       if (spaceOpen) {
@@ -806,14 +888,23 @@ function startMuseConnect() {
               return;
             }
             throw new Error('unexpected');
-          } catch { S().museEndpoint = prev.e; S().museAssertion = prev.a; }
+          } catch (e) {
+            lastVerify = verifyToken(e);
+            S().museEndpoint = prev.e; S().museAssertion = prev.a;
+          }
           // Same-origin call from inside the space frame (its own session).
           for (const p of spaceFrames) {
             try {
-              const data = await p.frame.executeJavaScript(`fetch('./actions', { method: 'POST',
+              const resp = await p.frame.executeJavaScript(`fetch('./actions', { method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ action: 'getDrive', args: {} }) })
-                .then(r => r.json()).then(j => j && j.data).catch(() => null)`);
+                .then(async r => ({ status: r.status, text: await r.text() }))
+                .catch(() => null)`);
+              let fj = null; try { fj = JSON.parse(resp && resp.text); } catch {}
+              const fun = fj ? unwrapMuse(fj)
+                : { ok: false, shape: /^\s*</.test((resp && resp.text) || '') ? 'html' : 'non-json' };
+              if (!fun.ok && resp) lastVerify = museShapeToken(resp.status, fun.shape, fj);
+              const data = fun.ok ? fun.data : null;
               if (data && Array.isArray(data.files)) {
                 S().museEndpoint = u.toString(); S().museAssertion = assertion;
                 finish({ usageBytes: data.usageBytes ?? (usage && usage.usageBytes) ?? null,
