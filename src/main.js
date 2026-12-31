@@ -30,6 +30,17 @@ function createWindow() {
     try { fs.writeFileSync(boundsFile(), JSON.stringify({ ...win.getNormalBounds(), maximized: win.isMaximized() })); } catch {}
   }, 300); };
   win.on('resize', saveBounds); win.on('move', saveBounds); win.on('close', saveBounds);
+  // No stray windows from the app screen: a link that wants a new window
+  // goes to the system browser, and the app page itself never navigates
+  // away (a file dropped just outside the drop zone must not replace
+  // the file manager with that file).
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!/^file:\/\/.*\/index\.html($|\?)/.test(url)) e.preventDefault();
+  });
   win.loadFile(path.join(__dirname, 'index.html'));
 }
 if (process.platform === 'win32') app.setAppUserModelId('ai.muse.drive');
@@ -47,6 +58,18 @@ const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send
 // Tall enough for a two-line subtitle plus a wrapped failure reason and
 // its diagnostic detail; at 168 the failed state could clip.
 const CONNECT_HEADER_H = 196;
+// Sign-in pages love popups (Google especially). Left alone, Electron
+// opens them as a separate window that does not share this view's
+// session partition, so the user signs in there and the connect window
+// still sees a signed-out session forever. Load popups in the same
+// view instead: same partition, header steps stay visible, and the
+// probe sees the login finish.
+function keepPopupsInView(wc) {
+  wc.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) wc.loadURL(url);
+    return { action: 'deny' };
+  });
+}
 function createConnectWindow(service, partition, title) {
   const bg = nativeTheme.shouldUseDarkColors ? '#2b2b2b' : '#ffffff';
   if (typeof BaseWindow === 'function' && typeof WebContentsView === 'function') {
@@ -59,6 +82,7 @@ function createConnectWindow(service, partition, title) {
       partition, contextIsolation: true, nodeIntegration: false } });
     bw.contentView.addChildView(header);
     bw.contentView.addChildView(page);
+    keepPopupsInView(page.webContents);
     const layout = () => {
       const b = bw.getContentBounds();
       header.setBounds({ x: 0, y: 0, width: b.width, height: CONNECT_HEADER_H });
@@ -66,6 +90,16 @@ function createConnectWindow(service, partition, title) {
         height: Math.max(0, b.height - CONNECT_HEADER_H) });
     };
     layout(); bw.on('resize', layout);
+    // The header page loads asynchronously, but connect state can change
+    // before it is ready (already signed in -> opening/failed at once).
+    // A state sent then is lost, and the callers' de-duplication means it
+    // is never resent, leaving the header stuck on "waiting for login".
+    // Keep the last state and replay it once the header has loaded.
+    let lastHeader = null;
+    header.webContents.on('did-finish-load', () => {
+      if (lastHeader && !header.webContents.isDestroyed())
+        header.webContents.send('connect-header', lastHeader);
+    });
     header.webContents.loadFile(path.join(__dirname, 'connect.html'),
       { query: { service, lang } });
     bw.once('ready-to-show', () => { if (!bw.isDestroyed()) bw.show(); });
@@ -78,9 +112,10 @@ function createConnectWindow(service, partition, title) {
       isDestroyed: () => bw.isDestroyed(),
       on: (ev, cb) => bw.on(ev, cb),
       setHeader: (state, reason, detail) => {
+        lastHeader = { service, state, reason: reason || '',
+          detail: detail || '', lang };
         if (!header.webContents.isDestroyed())
-          header.webContents.send('connect-header',
-            { service, state, reason: reason || '', detail: detail || '', lang });
+          header.webContents.send('connect-header', lastHeader);
       }
     };
     return obj;
@@ -89,6 +124,7 @@ function createConnectWindow(service, partition, title) {
   const bw = new BrowserWindow({ width: 560, height: 780, title, parent: win,
     autoHideMenuBar: true, backgroundColor: bg,
     webPreferences: { partition, contextIsolation: true, nodeIntegration: false } });
+  keepPopupsInView(bw.webContents);
   return { service, finished: false, suppressClosed: false, webContents: bw.webContents,
     loadURL: u => bw.loadURL(u), focus: () => bw.focus(), close: () => bw.close(),
     isDestroyed: () => bw.isDestroyed(), on: (ev, cb) => bw.on(ev, cb), setHeader: () => {} };
@@ -116,6 +152,17 @@ ipcMain.handle('connect-retry', (_e, service) => {
 // session.fetch does not reliably attach the partition's cookies on its
 // own, which made live sign-in sessions look expired ("missing required
 // authentication credential"), so every authenticated call sends them.
+// Abort signal that fires after ms (0 = no timeout). Session fetches had
+// no timeout at all, so one hung request froze the connect probe (its
+// busy flag never cleared), the startup session check, and every later
+// call behind it. Small API calls time out; big uploads opt out.
+function timedSignal(ms) {
+  if (!ms) return undefined;
+  const c = new AbortController();
+  const timer = setTimeout(() => c.abort(), ms);
+  if (timer.unref) timer.unref();
+  return c.signal;
+}
 async function cookieHeader(sess, url) {
   try {
     const cookies = await sess.cookies.get({ url });
@@ -328,7 +375,7 @@ async function googleAuthHeaders() {
 async function googleRefreshKey() {
   try {
     const r = await googleSession().fetch('https://drive.google.com/drive/my-drive', {
-      credentials: 'include',
+      credentials: 'include', signal: timedSignal(15000),
       headers: { Cookie: await cookieHeader(googleSession(), 'https://drive.google.com/'),
         Referer: GOOGLE_ORIGIN + '/' } });
     const html = await r.text();
@@ -350,6 +397,7 @@ async function gApiRaw(pathname, opts = {}, retry = true) {
   const url = 'https://clients6.google.com' + pathname +
     (googleKey ? sep + 'key=' + encodeURIComponent(googleKey) : '');
   const r = await googleSession().fetch(url, { credentials: 'include', ...opts,
+    signal: timedSignal(opts.timeoutMs ?? 30000),
     headers: { ...(await googleAuthHeaders()), ...(opts.headers || {}) } });
   if ((r.status === 401 || r.status === 403) && retry) {
     googleKey = '';
@@ -402,7 +450,7 @@ async function googleAbout(opts = {}) {
   saveS();
   return { email, used: Number(a.quotaBytesUsed || 0), total: Number(a.quotaBytesTotal || 0) };
 }
-ipcMain.handle('google-about', () => googleAbout());
+ipcMain.handle('google-about', (_e, quiet) => googleAbout({ internal: !!quiet }));
 ipcMain.handle('google-list', async (_e, parentId, trashed) => {
   const parent = (!parentId || parentId === 'root') ? (S().googleRootId || 'root') : parentId;
   const q = trashed ? 'trashed = true' : `'${parent}' in parents and trashed = false`;
@@ -475,6 +523,7 @@ async function googleUploadOne(p, parentId, state) {
       Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: ${mimeOf(p)}\r\n\r\n`),
       data, Buffer.from(`\r\n--${boundary}--`)]);
     await gApi('/upload/drive/v2internal/files?uploadType=multipart', { method: 'POST',
+      timeoutMs: 0,
       headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
   }
 }
@@ -649,6 +698,7 @@ async function museCallRaw(action, args, endpoint, assertion) {
   for (const a of variants) {
     const url = endpoint + (a ? '?viewer_assertion=' + encodeURIComponent(a) : '');
     const r = await museSession().fetch(url, { method: 'POST', credentials: 'include',
+      signal: timedSignal(action === 'uploadFile' ? 0 : 20000),
       headers: { 'content-type': 'application/json',
         Cookie: await cookieHeader(museSession(), url),
         Origin: 'https://muse.ai', Referer: 'https://muse.ai/' },
@@ -710,7 +760,8 @@ async function museCall(action, args, opts = {}) {
   if (last) { err.status = last.status; err.detail = last.detail; }
   throw err;
 }
-ipcMain.handle('muse-action', (_e, action, args) => museCall(action, args));
+ipcMain.handle('muse-action', (_e, action, args, quiet) =>
+  museCall(action, args, { internal: !!quiet }));
 async function museUploadOne(p, folderId, state) {
   if (++state.n > 2000) throw new Error(t('uploadTooMany'));
   const st = await fsp.stat(p);
@@ -1019,8 +1070,15 @@ function setupAutoUpdate() {
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.on('update-available', info => notify(t('updateDownloading', { v: info.version })));
-  autoUpdater.on('update-not-available', () => notify(t('updateLatest')));
-  autoUpdater.on('error', () => notify(t('updateFail')));
+  // The check also runs every 4 hours, so "already latest" must stay
+  // silent instead of toasting on every pass; a failure is worth one
+  // notice per session, not one every 4 hours.
+  let updateErrorShown = false;
+  autoUpdater.on('error', () => {
+    if (updateErrorShown) return;
+    updateErrorShown = true;
+    notify(t('updateFail'));
+  });
   autoUpdater.on('update-downloaded', async info => {
     notify(t('updateReady', { v: info.version }));
     const r = await dialog.showMessageBox(win, { type: 'info',

@@ -232,7 +232,7 @@ function togglePin(src,stk){
 const entryStack=e=>[...stack,{id:source==='muse'?e.rawId:source==='local'?e.path:e.id,name:e.name}];
 
 // ---------- Loading per source ----------
-async function loadEntries(){
+async function loadEntries(quiet){
   entries=[];
   if(source==='local'){
     const list=await api.list(cur().id);
@@ -240,7 +240,7 @@ async function loadEntries(){
   }else if(source==='google'){
     entries=await api.googleList(inTrash()?null:cur().id,inTrash());
   }else if(source==='muse'){
-    museData=await api.museAction('getDrive',{});
+    museData=await api.museAction('getDrive',{},quiet);
     if(!museData||!Array.isArray(museData.files)||!Array.isArray(museData.folders))
       throw new Error(t('museRequestFailed',{detail:'bad-response'}));
     const fid=inTrash()?null:cur().id;
@@ -253,10 +253,10 @@ async function loadEntries(){
     ];
   }
 }
-async function go(src,newStack,push=true){
+async function go(src,newStack,push=true,quiet=false){
   source=src;stack=newStack;selected.clear();anchor=null;focusId=null;query='';$('search').value='';updateSearchClear();
   let ok=true;
-  try{await loadEntries();loadError=null}catch(e){
+  try{await loadEntries(quiet);loadError=null}catch(e){
     ok=false;entries=[];toast(cleanErr(e));
     loadError={src,msg:cleanErr(e)};
     // A saved flag is not proof the session still works: if the load fails,
@@ -270,8 +270,8 @@ async function go(src,newStack,push=true){
   return ok;
 }
 const refresh=()=>go(source,stack,false);
-function openRoot(src){
-  if(src==='muse')return go('muse',[{id:null,name:t('museDrive')}]);
+function openRoot(src,quiet){
+  if(src==='muse')return go('muse',[{id:null,name:t('museDrive')}],true,quiet);
   if(src==='google')return go('google',[{id:'root',name:t('googleDrive')}]);
   return go('local',[{id:localPaths.home,name:t('homeFolder')}]);
 }
@@ -1479,14 +1479,14 @@ api.onMuseConnected(async(d)=>{
   if(googleConnected){
     // Verify the saved Google session at startup too: a stored flag alone
     // must not keep the sidebar claiming "connected" after it expires.
-    try{googleAbout=await api.googleAbout()}
+    try{googleAbout=await api.googleAbout(true)}
     catch(e){googleAbout=null;
       if(isAuthError(e&&e.message)){googleConnected=false;googleEmail='';toast(t('googleSessionExpired'))}}
   }
   if(museConnected){
     // go() swallows load errors, so check its result: a dead session must
     // not strand the user on an empty Muse Drive that still says connected.
-    if(await openRoot('muse'))return;
+    if(await openRoot('muse',true))return;
     await go('local',[{id:localPaths.home,name:t('homeFolder')}],false);
     openSettings();
     return;
