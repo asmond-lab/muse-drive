@@ -48,5 +48,8 @@ contextBridge.exposeInMainWorld('api', {
   onMuseConnectStatus: cb => ipcRenderer.on('muse-connect-status', (_e, d) => cb(d)),
   onDownloadDone: cb => ipcRenderer.on('download-done', (_e, p) => cb(p)),
   onUpdateStatus: cb => ipcRenderer.on('update-status', (_e, m) => cb(m)),
+  cancelConnect: svc => ipcRenderer.invoke('connect-cancel', svc),
+  retryConnect: svc => ipcRenderer.invoke('connect-retry', svc),
+  onConnectHeader: cb => ipcRenderer.on('connect-header', (_e, d) => cb(d)),
   setLang: l => ipcRenderer.invoke('set-lang', l)
 });

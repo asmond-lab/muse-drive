@@ -1,7 +1,7 @@
 // Muse Drive — native Windows file manager.
 // Main screen is this app's own UI. Muse and Google Drive are connected
 // accounts; only the sign-in steps open a web window.
-const { app, BrowserWindow, ipcMain, shell, dialog, nativeTheme, session, safeStorage, clipboard } = require('electron');
+const { app, BrowserWindow, BaseWindow, WebContentsView, ipcMain, shell, dialog, nativeTheme, session, safeStorage, clipboard } = require('electron');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
@@ -37,6 +37,89 @@ app.whenReady().then(() => { lang = I18N.normalize(app.getLocale()); createWindo
 ipcMain.handle('set-lang', (_e, l) => { lang = I18N.normalize(l); });
 app.on('window-all-closed', () => app.quit());
 const send = (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
+
+// ---------- In-app connect window (OAuth-style, not a stray browser) ----------
+// A child window in the app's own design language: a branded header with
+// sign-in -> verify -> connected steps and a cancel button sits above the
+// service's own sign-in page. The window closes itself once the connection
+// is verified against a real listing call; on failure it stays open with
+// the reason and a retry button in the header.
+const CONNECT_HEADER_H = 168;
+function createConnectWindow(service, partition, title) {
+  const bg = nativeTheme.shouldUseDarkColors ? '#2b2b2b' : '#ffffff';
+  if (typeof BaseWindow === 'function' && typeof WebContentsView === 'function') {
+    const bw = new BaseWindow({ width: 560, height: 780, minWidth: 440, minHeight: 560,
+      title, parent: win, icon: path.join(__dirname, '..', 'build', 'icon.png'),
+      backgroundColor: bg, autoHideMenuBar: true, show: false });
+    const header = new WebContentsView({ webPreferences: {
+      preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false } });
+    const page = new WebContentsView({ webPreferences: {
+      partition, contextIsolation: true, nodeIntegration: false } });
+    bw.contentView.addChildView(header);
+    bw.contentView.addChildView(page);
+    const layout = () => {
+      const b = bw.getContentBounds();
+      header.setBounds({ x: 0, y: 0, width: b.width, height: CONNECT_HEADER_H });
+      page.setBounds({ x: 0, y: CONNECT_HEADER_H, width: b.width,
+        height: Math.max(0, b.height - CONNECT_HEADER_H) });
+    };
+    layout(); bw.on('resize', layout);
+    header.webContents.loadFile(path.join(__dirname, 'connect.html'),
+      { query: { service, lang } });
+    bw.once('ready-to-show', () => { if (!bw.isDestroyed()) bw.show(); });
+    const obj = {
+      service, finished: false, suppressClosed: false,
+      webContents: page.webContents,
+      loadURL: u => page.webContents.loadURL(u),
+      focus: () => { if (!bw.isDestroyed()) { bw.show(); bw.focus(); } },
+      close: () => { if (!bw.isDestroyed()) bw.close(); },
+      isDestroyed: () => bw.isDestroyed(),
+      on: (ev, cb) => bw.on(ev, cb),
+      setHeader: (state, reason) => {
+        if (!header.webContents.isDestroyed())
+          header.webContents.send('connect-header', { service, state, reason: reason || '', lang });
+      }
+    };
+    return obj;
+  }
+  // Fallback for older Electron without BaseWindow/WebContentsView.
+  const bw = new BrowserWindow({ width: 560, height: 780, title, parent: win,
+    autoHideMenuBar: true, backgroundColor: bg,
+    webPreferences: { partition, contextIsolation: true, nodeIntegration: false } });
+  return { service, finished: false, suppressClosed: false, webContents: bw.webContents,
+    loadURL: u => bw.loadURL(u), focus: () => bw.focus(), close: () => bw.close(),
+    isDestroyed: () => bw.isDestroyed(), on: (ev, cb) => bw.on(ev, cb), setHeader: () => {} };
+}
+ipcMain.handle('connect-cancel', (_e, service) => {
+  const w = service === 'google' ? googleConnectWin : museConnectWin;
+  if (w && !w.isDestroyed()) w.close();
+  return true;
+});
+ipcMain.handle('connect-retry', (_e, service) => {
+  if (service === 'google') {
+    if (googleConnectWin && !googleConnectWin.isDestroyed()) {
+      googleConnectWin.suppressClosed = true; googleConnectWin.close(); googleConnectWin = null;
+    }
+    startGoogleConnect();
+  } else {
+    if (museConnectWin && !museConnectWin.isDestroyed()) {
+      museConnectWin.suppressClosed = true; museConnectWin.close(); museConnectWin = null;
+    }
+    startMuseConnect();
+  }
+  return true;
+});
+// Explicit Cookie header for a URL from a session partition. A main-process
+// session.fetch does not reliably attach the partition's cookies on its
+// own, which made live sign-in sessions look expired ("missing required
+// authentication credential"), so every authenticated call sends them.
+async function cookieHeader(sess, url) {
+  try {
+    const cookies = await sess.cookies.get({ url });
+    return cookies.map(c => c.name + '=' + c.value).join('; ');
+  } catch { return ''; }
+}
+
 
 // ---------- Settings (encrypted at rest when the OS keychain is available) ----------
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
@@ -193,30 +276,59 @@ ipcMain.handle('google-disconnect', async () => {
   await googleSession().clearStorageData().catch(() => {});
   return true;
 });
+const GOOGLE_ORIGIN = 'https://drive.google.com';
+function googleAuthError() {
+  const e = new Error(t('googleSessionExpired')); e.auth = true; return e;
+}
 async function googleAuthHeaders() {
-  const cookies = await googleSession().cookies.get({ url: 'https://drive.google.com' });
-  const sapisid = (cookies.find(c => c.name === 'SAPISID') ||
-    cookies.find(c => c.name === '__Secure-3PAPISID') || {}).value;
-  if (!sapisid) throw new Error(t('googleNotConnected'));
+  // All session cookies for Google domains, not just ones a drive.google.com
+  // URL would carry: SAPISID lives on .google.com and the API host is
+  // clients6.google.com, so both the hash cookies and the Cookie header
+  // must be assembled explicitly.
+  let cookies = [];
+  try { cookies = await googleSession().cookies.get({}); } catch {}
+  cookies = cookies.filter(c => /(^|\.)google\.com$/.test((c.domain || '').replace(/^\./, '')));
+  const byName = n => (cookies.find(c => c.name === n) || {}).value || '';
+  // Each cookie variant has its own hash label; sending a __Secure-3PAPISID
+  // value under the plain SAPISIDHASH label is rejected as if no credential
+  // had been sent at all. The hash input origin must match the x-origin /
+  // Origin headers exactly, or the same rejection happens.
   const ts = Math.floor(Date.now() / 1000);
-  const hash = crypto.createHash('sha1')
-    .update(`${ts} ${sapisid} https://drive.google.com`).digest('hex');
-  const headers = { Authorization: `SAPISIDHASH ${ts}_${hash}`,
-    Origin: 'https://drive.google.com', 'x-goog-authuser': '0' };
+  const parts = [];
+  for (const [cookie, label] of [['SAPISID', 'SAPISIDHASH'],
+      ['__Secure-1PAPISID', 'SAPISID1PHASH'], ['__Secure-3PAPISID', 'SAPISID3PHASH']]) {
+    const v = byName(cookie);
+    if (v) parts.push(label + ' ' + ts + '_' +
+      crypto.createHash('sha1').update(ts + ' ' + v + ' ' + GOOGLE_ORIGIN).digest('hex'));
+  }
+  if (!parts.length) throw googleAuthError();
+  const headers = { Authorization: parts.join(' '),
+    Origin: GOOGLE_ORIGIN, 'x-origin': GOOGLE_ORIGIN,
+    Referer: GOOGLE_ORIGIN + '/', 'x-goog-authuser': '0',
+    Cookie: cookies.map(c => c.name + '=' + c.value).join('; ') };
   if (googleVersion) headers['X-Goog-Drive-Client-Version'] = googleVersion;
   return headers;
 }
 async function googleRefreshKey() {
-  const r = await googleSession().fetch('https://drive.google.com/drive/my-drive', { credentials: 'include' });
-  const html = await r.text();
-  const key = html.match(/AIza[0-9A-Za-z_-]{35}/);
-  if (key) googleKey = key[0];
-  const ver = html.match(/"driveVersion"\s*:\s*"([^"]+)"/) ||
-    html.match(/drive[_-]?version["']?\s*[:=]\s*["']([^"']+)["']/i);
-  if (ver) googleVersion = ver[1];
-  return !!googleKey;
+  try {
+    const r = await googleSession().fetch('https://drive.google.com/drive/my-drive', {
+      credentials: 'include',
+      headers: { Cookie: await cookieHeader(googleSession(), 'https://drive.google.com/'),
+        Referer: GOOGLE_ORIGIN + '/' } });
+    const html = await r.text();
+    if (/accounts\.google\.com|ServiceLogin/.test(r.url || '') ||
+        /<title>[^<]*(Sign in|로그인|ログイン|登录)/i.test(html)) return false;
+    const key = html.match(/"apiKey"\s*:\s*"(AIza[0-9A-Za-z_-]{35})"/) ||
+      html.match(/api[_-]?key["']?\s*[:=]\s*["'](AIza[0-9A-Za-z_-]{35})["']/i) ||
+      html.match(/(AIza[0-9A-Za-z_-]{35})/);
+    if (key) googleKey = key[1];
+    const ver = html.match(/"driveVersion"\s*:\s*"([^"]+)"/) ||
+      html.match(/drive[_-]?version["']?\s*[:=]\s*["']([^"']+)["']/i);
+    if (ver) googleVersion = ver[1];
+    return !!googleKey;
+  } catch { return false; }
 }
-async function gApi(pathname, opts = {}, retry = true) {
+async function gApiRaw(pathname, opts = {}, retry = true) {
   if (!googleKey) await googleRefreshKey();
   const sep = pathname.includes('?') ? '&' : '?';
   const url = 'https://clients6.google.com' + pathname +
@@ -225,15 +337,32 @@ async function gApi(pathname, opts = {}, retry = true) {
     headers: { ...(await googleAuthHeaders()), ...(opts.headers || {}) } });
   if ((r.status === 401 || r.status === 403) && retry) {
     googleKey = '';
-    if (await googleRefreshKey()) return gApi(pathname, opts, false);
+    if (await googleRefreshKey()) return gApiRaw(pathname, opts, false);
   }
   if (!r.ok) {
     const j = await r.json().catch(() => ({}));
-    throw new Error((j.error && (j.error.message || j.error)) ||
-      (r.status === 401 || r.status === 403 ? t('googleSessionExpired')
-        : 'Google Drive error ' + r.status));
+    const msg = (j.error && (j.error.message || j.error)) || '';
+    // Never surface Google's raw credential error to the user.
+    if (r.status === 401 || r.status === 403 ||
+        /authentication credential|unauthenticated|login required|invalid credentials/i.test(msg))
+      throw googleAuthError();
+    throw new Error(t('driveRequestFailed'));
   }
   return opts.raw ? r : r.json().catch(() => ({}));
+}
+let googleRefreshPromise = null;
+async function gApi(pathname, opts = {}) {
+  try { return await gApiRaw(pathname, opts); }
+  catch (e) {
+    if (!e || !e.auth || opts.internal) throw e;
+    // Session really is gone: reopen the in-app sign-in, let the user sign
+    // in again, then retry the original call once instead of stranding
+    // them on a raw credential error.
+    googleRefreshPromise ??= startGoogleConnect().finally(() => { googleRefreshPromise = null; });
+    const reconnected = await googleRefreshPromise.catch(() => false);
+    if (reconnected) return gApiRaw(pathname, opts);
+    throw googleAuthError();
+  }
 }
 const G_FIELDS = 'items(id,title,mimeType,fileSize,modifiedDate,parents(id),thumbnailLink,explicitlyTrashed),nextPageToken';
 function gEntry(f) {
@@ -242,8 +371,8 @@ function gEntry(f) {
     mime: f.mimeType, ext: path.extname(f.title || '').slice(1).toLowerCase(),
     thumb: f.thumbnailLink || '' };
 }
-async function googleAbout() {
-  const a = await gApi('/drive/v2internal/about?fields=user,quotaBytesTotal,quotaBytesUsed,rootFolderId');
+async function googleAbout(opts = {}) {
+  const a = await gApi('/drive/v2internal/about?fields=user,quotaBytesTotal,quotaBytesUsed,rootFolderId', opts);
   if (a.rootFolderId) { S().googleRootId = a.rootFolderId; }
   const email = (a.user && a.user.emailAddress) || '';
   if (email) S().googleEmail = email;
@@ -331,7 +460,7 @@ ipcMain.handle('google-upload', async (_e, localPaths, parentId) => {
   for (const p of localPaths) await googleUploadOne(p, parentId, state);
   return true;
 });
-async function gDownloadBytes(id, mime) {
+async function gDownloadBytesRaw(id, mime) {
   const exportMap = {
     'application/vnd.google-apps.document': ['document', 'pdf'],
     'application/vnd.google-apps.spreadsheet': ['spreadsheets', 'xlsx'],
@@ -340,76 +469,107 @@ async function gDownloadBytes(id, mime) {
   const exp = exportMap[mime];
   let url = exp ? `https://docs.google.com/${exp[0]}/d/${id}/export?format=${exp[1]}`
     : `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`;
-  let r = await googleSession().fetch(url, { credentials: 'include' });
+  const get = async u => googleSession().fetch(u, { credentials: 'include',
+    headers: { Cookie: await cookieHeader(googleSession(), u),
+      Referer: GOOGLE_ORIGIN + '/' } });
+  let r = await get(url);
   let buf = Buffer.from(await r.arrayBuffer());
   // Large files land on a virus-scan confirmation page first.
   if (!exp && (r.headers.get('content-type') || '').includes('text/html')) {
     const confirm = buf.toString('utf8').match(/confirm=([0-9A-Za-z_-]+)/);
     if (confirm) {
-      r = await googleSession().fetch(url + '&confirm=' + confirm[1], { credentials: 'include' });
+      r = await get(url + '&confirm=' + confirm[1]);
       buf = Buffer.from(await r.arrayBuffer());
     }
   }
   if (!r.ok || (r.headers.get('content-type') || '').includes('text/html'))
-    throw new Error(t('googleSessionExpired'));
+    throw googleAuthError();
   return buf;
+}
+async function gDownloadBytes(id, mime) {
+  try { return await gDownloadBytesRaw(id, mime); }
+  catch (e) {
+    if (!e || !e.auth) throw e;
+    googleRefreshPromise ??= startGoogleConnect().finally(() => { googleRefreshPromise = null; });
+    if (await googleRefreshPromise.catch(() => false))
+      return gDownloadBytesRaw(id, mime);
+    throw googleAuthError();
+  }
 }
 ipcMain.handle('google-download', async (_e, id, name, mime) =>
   saveDownload(name, await gDownloadBytes(id, mime)));
 ipcMain.handle('google-preview', async (_e, id, name, mime) =>
   previewBytes(await gDownloadBytes(id, mime), name));
-let googleConnectWin = null;
-ipcMain.handle('google-connect', async () => {
-  if (googleConnectWin && !googleConnectWin.isDestroyed()) { googleConnectWin.focus(); return { pending: true }; }
-  googleConnectWin = new BrowserWindow({ width: 1100, height: 760, title: t('googleConnectTitle'),
-    parent: win, autoHideMenuBar: true,
-    webPreferences: { partition: 'persist:google', contextIsolation: true, nodeIntegration: false } });
-  googleConnectWin.loadURL('https://drive.google.com/drive/my-drive');
+let googleConnectWin = null, googleConnectPromise = null, googleConnectSettle = null;
+ipcMain.handle('google-connect', async () => { startGoogleConnect(); return { pending: true }; });
+function startGoogleConnect() {
+  if (googleConnectWin && !googleConnectWin.isDestroyed()) {
+    if (!googleConnectWin.finished) { googleConnectWin.focus(); return googleConnectPromise || Promise.resolve(false); }
+    googleConnectWin.suppressClosed = true; googleConnectWin.close(); googleConnectWin = null;
+  }
+  googleConnectPromise = new Promise(res => { googleConnectSettle = res; });
+  googleConnectWin = createConnectWindow('google', 'persist:google', t('connectTitleGoogle'));
+  const myWin = googleConnectWin;
+  myWin.loadURL('https://drive.google.com/drive/my-drive');
   const deadline = Date.now() + 10 * 60 * 1000;
-  let finished = false, busy = false, driveOpenTicks = 0, lastState = '', lastDetail = '';
+  let finished = false, busy = false, driveOpenSince = 0, lastState = '', lastDetail = '';
   const setState = (state, reason, detail) => {
     detail = detail || '';
     if (state === lastState && detail === lastDetail && !reason) return;
     lastState = state; lastDetail = detail;
     send('google-connect-status', { state, reason: reason || '', detail });
+    myWin.setHeader(state, reason);
   };
+  const settle = ok => { if (googleConnectSettle) { googleConnectSettle(ok); googleConnectSettle = null; } };
   const finish = () => {
-    S().googleConnected = true; saveS(); finished = true; clearInterval(timer);
+    S().googleConnected = true; saveS(); finished = true; myWin.finished = true;
+    clearInterval(timer); settle(true);
     setState('connected');
     send('google-connected', { email: S().googleEmail || '' });
-    if (googleConnectWin && !googleConnectWin.isDestroyed()) googleConnectWin.close();
+    // Let the "connected" step show briefly, then close by itself.
+    setTimeout(() => { if (!myWin.isDestroyed()) myWin.close(); }, 900);
+  };
+  const fail = reason => {
+    finished = true; myWin.finished = true; clearInterval(timer); settle(false);
+    setState('failed', reason, lastDetail);
+    // Window stays open: header shows the reason and a retry button.
   };
   setState('waiting-login');
   const timer = setInterval(async () => {
     if (finished || busy) return;
-    if (!googleConnectWin || googleConnectWin.isDestroyed()) { clearInterval(timer); return; }
-    if (Date.now() > deadline) { finished = true; clearInterval(timer); setState('failed', 'timeout', lastDetail); return; }
+    if (myWin.isDestroyed()) { clearInterval(timer); return; }
+    if (Date.now() > deadline) { fail('timeout'); return; }
     busy = true;
     try {
-      const probes = await probeFrames(googleConnectWin.webContents);
+      const probes = await probeFrames(myWin.webContents);
       const main = probes[0] || { url: '', text: '' };
       let u = null; try { u = new URL(main.url); } catch {}
       const detail = u ? u.hostname + u.pathname : '';
       const onLogin = !u || /accounts\.google|ServiceLogin|signin/i.test(main.url) || main.hasPassword;
       const driveOpen = !!u && u.hostname === 'drive.google.com' && !onLogin &&
         /My Drive|내 드라이브|マイドライブ|我的云端硬盘|Google Drive/.test(main.title + ' ' + main.text);
-      if (onLogin && !driveOpen) { driveOpenTicks = 0; setState('waiting-login', '', detail); return; }
+      if (onLogin && !driveOpen) { driveOpenSince = 0; setState('waiting-login', '', detail); return; }
       setState(driveOpen ? 'opening' : 'searching', '', detail);
+      // Connected only when a real Drive call verifies the session. The
+      // open Drive screen alone proved nothing: it marked accounts
+      // connected whose API calls then all failed as credential errors.
       try {
-        const about = await googleAbout();
-        if (about && (about.email || about.total)) { finish(); return; }
+        const about = await googleAbout({ internal: true });
+        if (about && (about.email || about.total || S().googleRootId)) { finish(); return; }
       } catch {}
-      // Drive screen itself is open: that is connected even if the about
-      // call lags; the session cookies are already in the partition.
-      if (driveOpen && ++driveOpenTicks >= 3) finish();
+      if (driveOpen) {
+        if (!driveOpenSince) driveOpenSince = Date.now();
+        else if (Date.now() - driveOpenSince > 45000) fail('verify');
+      }
     } catch {} finally { busy = false; }
   }, 2000);
-  googleConnectWin.on('closed', () => {
-    clearInterval(timer); googleConnectWin = null;
-    if (!finished) setState('failed', 'window-closed', lastDetail);
+  myWin.on('closed', () => {
+    clearInterval(timer);
+    if (googleConnectWin === myWin) googleConnectWin = null;
+    if (!finished && !myWin.suppressClosed) { settle(false); setState('cancelled', '', lastDetail); }
   });
-  return { pending: true };
-});
+  return googleConnectPromise;
+}
 
 // ---------- Muse account (sign-in window + Drive space actions) ----------
 // The Muse Drive space exposes actions (getDrive, uploadFile, trashFile, ...)
@@ -436,6 +596,7 @@ async function museCallRaw(action, args, endpoint, assertion) {
     const url = endpoint + (a ? '?viewer_assertion=' + encodeURIComponent(a) : '');
     const r = await museSession().fetch(url, { method: 'POST', credentials: 'include',
       headers: { 'content-type': 'application/json',
+        Cookie: await cookieHeader(museSession(), url),
         Origin: 'https://muse.ai', Referer: 'https://muse.ai/' },
       body: JSON.stringify({ action, args: args || {}, actionCallId: crypto.randomUUID() }) });
     const j = await r.json().catch(() => null);
@@ -492,13 +653,15 @@ ipcMain.handle('muse-upload', async (_e, localPaths, folderId) => {
 });
 ipcMain.handle('muse-download', async (_e, name, url) => {
   if (!url) throw new Error(t('noDownloadUrl'));
-  const r = await museSession().fetch(url, { credentials: 'include' });
-  if (!r.ok) throw new Error('Muse error ' + r.status);
+  const r = await museSession().fetch(url, { credentials: 'include',
+    headers: { Cookie: await cookieHeader(museSession(), url) } });
+  if (!r.ok) throw new Error(t('driveRequestFailed'));
   return saveDownload(name, Buffer.from(await r.arrayBuffer()));
 });
 ipcMain.handle('muse-preview', async (_e, name, url) => {
   if (!url) return { kind: 'none' };
-  const r = await museSession().fetch(url, { credentials: 'include' });
+  const r = await museSession().fetch(url, { credentials: 'include',
+    headers: { Cookie: await cookieHeader(museSession(), url) } });
   if (!r.ok) return { kind: 'none' };
   return previewBytes(Buffer.from(await r.arrayBuffer()), name);
 });
@@ -540,12 +703,14 @@ function parseUsage(text) {
 }
 ipcMain.handle('muse-connect', async () => { startMuseConnect(); return { pending: true }; });
 function startMuseConnect() {
-  if (museConnectWin && !museConnectWin.isDestroyed()) { museConnectWin.focus(); return museConnectPromise || Promise.resolve(false); }
+  if (museConnectWin && !museConnectWin.isDestroyed()) {
+    if (!museConnectWin.finished) { museConnectWin.focus(); return museConnectPromise || Promise.resolve(false); }
+    museConnectWin.suppressClosed = true; museConnectWin.close(); museConnectWin = null;
+  }
   museConnectPromise = new Promise(res => { museConnectSettle = res; });
-  museConnectWin = new BrowserWindow({ width: 1100, height: 760, title: t('museConnectTitle'),
-    parent: win, autoHideMenuBar: true,
-    webPreferences: { partition: 'persist:muse', contextIsolation: true, nodeIntegration: false } });
-  museConnectWin.loadURL('https://muse.ai/');
+  museConnectWin = createConnectWindow('muse', 'persist:muse', t('connectTitleMuse'));
+  const myWin = museConnectWin;
+  myWin.loadURL('https://muse.ai/');
   const deadline = Date.now() + 10 * 60 * 1000;
   let signedInAt = 0, installSent = false, installAttempts = 0, lastInstallFailAt = 0;
   let installFailed = false, finished = false, busy = false;
@@ -555,23 +720,24 @@ function startMuseConnect() {
     if (state === lastState && detail === lastDetail && !reason) return;
     lastState = state; lastDetail = detail;
     send('muse-connect-status', { state, reason: reason || '', detail });
+    myWin.setHeader(state, reason);
   };
   const finish = (usage) => {
     if (usage) { S().museUsageBytes = usage.usageBytes; S().museQuotaBytes = usage.quotaBytes; }
-    saveS(); finished = true; clearInterval(timer);
+    saveS(); finished = true; myWin.finished = true; clearInterval(timer);
     if (museConnectSettle) { museConnectSettle(true); museConnectSettle = null; }
     setState('connected');
     send('muse-connected', { usageBytes: S().museUsageBytes || null, quotaBytes: S().museQuotaBytes || null });
-    if (museConnectWin && !museConnectWin.isDestroyed()) museConnectWin.close();
+    setTimeout(() => { if (!myWin.isDestroyed()) myWin.close(); }, 900);
   };
   setState('waiting-login');
   const timer = setInterval(async () => {
     if (finished || busy) return;
-    if (!museConnectWin || museConnectWin.isDestroyed()) { clearInterval(timer); return; }
-    if (Date.now() > deadline) { finished = true; clearInterval(timer); if (museConnectSettle) { museConnectSettle(false); museConnectSettle = null; } setState('failed', 'timeout', lastDetail); return; }
+    if (myWin.isDestroyed()) { clearInterval(timer); return; }
+    if (Date.now() > deadline) { finished = true; myWin.finished = true; clearInterval(timer); if (museConnectSettle) { museConnectSettle(false); museConnectSettle = null; } setState('failed', 'timeout', lastDetail); return; }
     busy = true;
     try {
-      const probes = await probeFrames(museConnectWin.webContents);
+      const probes = await probeFrames(myWin.webContents);
       const main = probes[0] || { url: '', text: '' };
       let mainUrl = null; try { mainUrl = new URL(main.url); } catch {}
       const detail = mainUrl ? mainUrl.hostname + mainUrl.pathname : '';
@@ -663,7 +829,7 @@ function startMuseConnect() {
         // space is open but no candidate endpoint answers getDrive for
         // ~45s, say so plainly and leave the window open.
         if (spaceOpenTicks >= 30) {
-          finished = true; clearInterval(timer);
+          finished = true; myWin.finished = true; clearInterval(timer);
           if (museConnectSettle) { museConnectSettle(false); museConnectSettle = null; }
           setState('failed', 'verify', detail);
         }
@@ -676,7 +842,7 @@ function startMuseConnect() {
 
       // Signed in, space not open: find Muse Drive in the sidebar and open it.
       if (Date.now() - lastClickAt > 5000) {
-        const clicked = await museConnectWin.webContents.executeJavaScript(`(() => {
+        const clicked = await myWin.webContents.executeJavaScript(`(() => {
           const label = el => ((el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('title'))) || el.textContent || '').trim();
           const els = [...document.querySelectorAll('a, button, [role="button"], [role="link"], li, div')];
           const scored = els.map(el => {
@@ -713,9 +879,9 @@ function startMuseConnect() {
         setState('installing', '', detail);
         if (installAttempts === 1) send('muse-no-space', true);
         try {
-          await museConnectWin.loadURL('https://muse.ai/');
+          await myWin.loadURL('https://muse.ai/');
           await new Promise(r => setTimeout(r, 4000));
-          const sent = await museConnectWin.webContents.executeJavaScript(`(async () => {
+          const sent = await myWin.webContents.executeJavaScript(`(async () => {
             const msg = 'Install the Muse Drive space (slug: muse-drive) in my Muse from the open-source code at https://github.com/asmond-lab/muse-drive/tree/main/space . Build it exactly as that source describes, with its file actions (getDrive, uploadFile, createFolder, rename, trash, restore, deleteForever, move, duplicate), then open it for me.';
             const box = document.querySelector('textarea, [contenteditable="true"]');
             if (!box) return false;
@@ -736,17 +902,18 @@ function startMuseConnect() {
           installSent = true;
         } catch {
           lastInstallFailAt = Date.now();
-          if (installAttempts >= 3) { installFailed = true; if (museConnectSettle) { museConnectSettle(false); museConnectSettle = null; } setState('failed', 'install-request', detail); }
+          if (installAttempts >= 3) { installFailed = true; finished = true; myWin.finished = true; clearInterval(timer); if (museConnectSettle) { museConnectSettle(false); museConnectSettle = null; } setState('failed', 'install-request', detail); }
           else setState('searching', '', detail);
         }
       }
     } catch {} finally { busy = false; }
   }, 1500);
-  museConnectWin.on('closed', () => {
-    clearInterval(timer); museConnectWin = null; museConnectPromise = null;
-    if (!finished) {
+  myWin.on('closed', () => {
+    clearInterval(timer);
+    if (museConnectWin === myWin) { museConnectWin = null; museConnectPromise = null; }
+    if (!finished && !myWin.suppressClosed) {
       if (museConnectSettle) { museConnectSettle(false); museConnectSettle = null; }
-      setState('failed', 'window-closed', lastDetail);
+      setState('cancelled', '', lastDetail);
     }
   });
   return museConnectPromise;

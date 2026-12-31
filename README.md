@@ -30,10 +30,10 @@ Download the latest `MuseDrive-Setup-x.y.z.exe` from [Releases](https://github.c
 Just connect and you can use it right away:
 
 1. Open **Settings** (top right) and press **Connect** under Muse Drive.
-2. Sign in to Muse in the window that opens.
+2. Sign in to Muse inside the app. The steps at the top (Sign in → Verify → Connected) show progress; you can cancel at any time.
 3. That's it. If your account does not have a Muse Drive space yet, the app installs it automatically (the space source ships with this app and is open source in the [`space/`](space/) folder, MIT license). Setup can take a few minutes the first time; keep the sign-in window open until your files appear.
 
-Only the sign-in step uses a web window; everything after that is the app's own screen. Your session is kept in the app, so you normally sign in just once.
+Only the sign-in form itself is a web page, shown inside the app's own connect window; once verified, that window closes by itself and your files appear. Everything after that is the app's own screen. Your session is kept in the app, so you normally sign in just once.
 
 Honest note: Muse does not offer a public API or API key for Drive spaces. The app talks to your own Muse Drive space with your signed-in session — the same connection the space itself uses. That means it can break if Muse changes how spaces work, and reconnecting may be needed from time to time.
 
@@ -42,8 +42,8 @@ Honest note: Muse does not offer a public API or API key for Drive spaces. The a
 Just sign in — no keys to create, nothing to configure:
 
 1. Open **Settings** and press **Connect** under Google Drive.
-2. A Google sign-in window opens. Sign in with the account whose Drive you want to use.
-3. The window closes and your Google Drive files appear in the main screen.
+2. Sign in to Google inside the app, with the account whose Drive you want to use. The steps at the top show progress; you can cancel at any time.
+3. Once verified, the connect window closes by itself and your Google Drive files appear in the main screen.
 
 The app keeps your sign-in session, the same way it does for Muse, and manages your files through the same connection the Google Drive web page itself uses. Your password is only ever entered on Google's own sign-in page; the app never sees it.
 

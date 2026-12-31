@@ -73,6 +73,18 @@
 .star{width:13px;height:13px;vertical-align:-1px}
 #empty svg{width:64px;height:64px;opacity:.55}
 #cmd button svg{width:15px;height:15px;vertical-align:-2px}
+.connCard{border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin:12px 0;background:var(--bg)}
+.connCard h3{margin:0 0 4px;display:flex;align-items:center;gap:8px}
+.pill{font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;background:var(--hover);color:var(--muted)}
+.pill.ok{background:#e6f4ea;color:#137333}.pill.bad{background:#fce8e6;color:#a50e0e}
+@media(prefers-color-scheme:dark){.pill.ok{background:#12351f;color:#7bd88f}.pill.bad{background:#3d1714;color:#f28b82}}
+.steps{display:flex;align-items:center;gap:6px;margin:10px 0 2px}
+.steps .step{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12.5px;white-space:nowrap}
+.steps .dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700}
+.steps .step.on{color:var(--text);font-weight:600}.steps .step.on .dot{border-color:var(--accent);color:var(--accent)}
+.steps .step.done{color:#137333}.steps .step.done .dot{border-color:#1a9e54;background:#1a9e54;color:#fff}
+.steps .line{flex:1;height:2px;background:var(--border);border-radius:2px;min-width:14px}
+.connState{font-weight:600}.connState.bad{color:#d93025}
 </style></head>
 <body><div id="app">
 <div id="cmd"></div>
@@ -117,7 +129,7 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 function toast(m){const el=$('toast');el.textContent=m;el.style.display='block';clearTimeout(el._t);el._t=setTimeout(()=>el.style.display='none',4500)}
 // Auth failures arrive as localized messages from the main process, so match
 // every language's wording plus raw status codes.
-const isAuthError=m=>/expired|not connected|401|403|만료|연결되지|切れ|接続されていません|过期|尚未连接/i.test(m||'');
+const isAuthError=m=>/expired|not connected|401|403|credential|unauthenticated|oauth|login cookie|만료|연결되지|切れ|接続されていません|过期|尚未连接/i.test(m||'');
 // Never show raw Electron IPC errors ("Error invoking remote method ...").
 function cleanErr(e){let m=String((e&&e.message)||e||'').replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/,'');
   if(isAuthError(m))return source==='google'?t('googleSessionExpired'):t('museSessionExpired');return m}
@@ -1317,36 +1329,59 @@ $('view').addEventListener('wheel',ev=>{
 },{passive:false});
 
 // ---------- Settings ----------
+const CONNECTING=['waiting-login','searching','opening','installing'];
+function stepsHtml(state,connected){
+  const step=connected||state==='connected'?3:state==='waiting-login'?1:CONNECTING.includes(state)?2:0;
+  if(!step)return '';
+  const one=(n,label)=>'<div class="step'+(step> n||step===3&&n<=3&&connected?' done':n===step?' on':n<step?' done':'')+'"><span class="dot">'+(n<step||step===3?'✓':n)+'</span>'+esc(label)+'</div>';
+  return '<div class="steps">'+one(1,t('connectStepLogin'))+'<div class="line"></div>'+
+    one(2,t('connectStepVerify'))+'<div class="line"></div>'+one(3,t('connectStepDone'))+'</div>';
+}
+function connCard(o){
+  const connecting=CONNECTING.includes(o.state);
+  const pill=o.connected?'<span class="pill ok">✓ '+esc(t('connected'))+'</span>'
+    :o.state==='failed'?'<span class="pill bad">'+esc(t('notConnected'))+'</span>'
+    :'<span class="pill">'+esc(t('notConnected'))+'</span>';
+  return '<div class="connCard"><h3>'+esc(o.title)+' '+pill+'</h3>'+
+    (o.sub?'<p>'+esc(o.sub)+'</p>':'')+
+    '<p>'+esc(o.setup)+'</p>'+(o.hint?'<p>'+esc(o.hint)+'</p>':'')+
+    stepsHtml(o.state,o.connected)+
+    (o.state&&o.state!=='connected'?'<p class="connState'+(o.state==='failed'?' bad':'')+'">'+esc(o.stateText)+'</p>':'')+
+    (connecting
+      ?'<button class="ghost" id="'+o.cancelId+'">'+esc(t('cancel'))+'</button>'
+      :'<button id="'+o.connectId+'">'+esc(o.state==='failed'?t('retry'):o.connected?t('reconnect'):t('connect'))+'</button>')+
+    (o.connected&&!connecting?'<button class="ghost" id="'+o.discId+'">'+esc(t('disconnect'))+'</button>':'')+
+    (o.extra||'')+'</div>';
+}
 async function openSettings(){
-  const gs=await api.googleStatus();
   $('settingsBox').innerHTML=
     '<h2>'+esc(t('settings'))+'</h2>'+
-    '<h3>'+esc(t('museDrive'))+' — '+esc(museConnected?'✓ '+t('connected'):t('notConnected'))+'</h3>'+
-    (museConnected&&museUsage&&museUsage.quotaBytes?'<p>'+esc(t('storageUsed',{used:fmtSize(museUsage.usageBytes),total:fmtSize(museUsage.quotaBytes)}))+'</p>':'')+
-    '<p>'+esc(t('museSetup'))+'</p><p>'+esc(t('museConnectHint'))+'</p>'+
-    (museConnState&&museConnState!=='connected'?'<p><b>'+esc(museConnText())+'</b>'+(museConnDetail?'<br><small>'+esc(museConnDetail)+'</small>':'')+'</p>':'')+
-    '<button id="museConnectBtn">'+esc(t('connect'))+'</button>'+
-    (museConnected?'<button class="ghost" id="museDiscBtn">'+esc(t('disconnect'))+'</button>':'')+
-    (museConnState==='installing'?'<h4>'+esc(t('museNoSpaceTitle'))+'</h4><p>'+esc(t('museNoSpaceBody'))+'</p>':'')+
-    '<button class="ghost" id="spaceGuideBtn">'+esc(t('spaceGuide'))+'</button>'+
-    '<h3>'+esc(t('googleDrive'))+' — '+esc(googleConnected?t('connected')+(googleEmail?' ('+googleEmail+')':''):t('notConnected'))+'</h3>'+
-    '<p>'+esc(t('googleSetup'))+'</p>'+
-    (googleConnState&&googleConnState!=='connected'?'<p><b>'+esc(googleConnText())+'</b>'+(googleConnDetail?'<br><small>'+esc(googleConnDetail)+'</small>':'')+'</p>':'')+
-    '<button id="gConnectBtn">'+esc(t('connect'))+'</button>'+
-    (googleConnected?'<button class="ghost" id="gDiscBtn">'+esc(t('disconnect'))+'</button>':'')+
-    '<h3>🌐 '+esc(t('language'))+'</h3><p>'+
+    connCard({title:t('museDrive'),connected:museConnected,state:museConnState,
+      stateText:museConnText(),setup:t('museSetup'),hint:t('museConnectHint'),
+      sub:museConnected&&museUsage&&museUsage.quotaBytes?t('storageUsed',{used:fmtSize(museUsage.usageBytes),total:fmtSize(museUsage.quotaBytes)}):'',
+      connectId:'museConnectBtn',cancelId:'museCancelBtn',discId:'museDiscBtn',
+      extra:(museConnState==='installing'?'<h4>'+esc(t('museNoSpaceTitle'))+'</h4><p>'+esc(t('museNoSpaceBody'))+'</p>':'')+
+        '<button class="ghost" id="spaceGuideBtn">'+esc(t('spaceGuide'))+'</button>'})+
+    connCard({title:t('googleDrive'),connected:googleConnected,state:googleConnState,
+      stateText:googleConnText(),setup:t('googleSetup'),
+      sub:googleConnected&&googleEmail?googleEmail:'',
+      connectId:'gConnectBtn',cancelId:'gCancelBtn',discId:'gDiscBtn'})+
+    '<h3>'+esc(t('language'))+'</h3><p>'+
     I18N.LANGS.map(l=>'<button class="ghost" data-lang="'+l+'">'+({en:'English',ko:'한국어',ja:'日本語','zh-CN':'简体中文'})[l]+'</button>').join('')+'</p>'+
     '<p>'+esc(t('helpShortcuts'))+'</p>'+
     '<button class="ghost" id="settingsClose">'+esc(t('close'))+'</button>';
   $('settingsModal').style.display='flex';
   $('settingsClose').onclick=()=>$('settingsModal').style.display='none';
-  $('museConnectBtn').onclick=()=>guard(async()=>{await api.museConnect()});
-  $('spaceGuideBtn').onclick=()=>api.openExternal('https://github.com/asmond-lab/muse-drive#install-the-muse-drive-space');
-  const md=$('museDiscBtn');if(md)md.onclick=()=>guard(async()=>{
-    await api.museDisconnect();museConnected=false;museData=null;museConnState='';museConnReason='';museConnDetail='';openSettings();renderAll()});
-  $('gConnectBtn').onclick=()=>guard(async()=>{await api.googleConnect()});
-  const gd=$('gDiscBtn');if(gd)gd.onclick=()=>guard(async()=>{
-    await api.googleDisconnect();googleConnected=false;googleEmail='';googleAbout=null;googleConnState='';googleConnReason='';googleConnDetail='';openSettings();renderAll()});
+  const on=(id,fn)=>{const el=$(id);if(el)el.onclick=fn};
+  on('museConnectBtn',()=>guard(async()=>{await api.museConnect()}));
+  on('museCancelBtn',()=>guard(async()=>{await api.cancelConnect('muse')}));
+  on('spaceGuideBtn',()=>api.openExternal('https://github.com/asmond-lab/muse-drive#install-the-muse-drive-space'));
+  on('museDiscBtn',()=>guard(async()=>{
+    await api.museDisconnect();museConnected=false;museData=null;museConnState='';museConnReason='';museConnDetail='';openSettings();renderAll()}));
+  on('gConnectBtn',()=>guard(async()=>{await api.googleConnect()}));
+  on('gCancelBtn',()=>guard(async()=>{await api.cancelConnect('google')}));
+  on('gDiscBtn',()=>guard(async()=>{
+    await api.googleDisconnect();googleConnected=false;googleEmail='';googleAbout=null;googleConnState='';googleConnReason='';googleConnDetail='';openSettings();renderAll()}));
   $('settingsBox').querySelectorAll('[data-lang]').forEach(b=>b.onclick=()=>{
     lang=b.dataset.lang;localStorage.setItem('lang',lang);api.setLang(lang);
     document.documentElement.lang=lang;openSettings();renderAll();
@@ -1373,7 +1408,8 @@ function museConnText(){
   if(museConnState==='searching')return t('museSearching');
   if(museConnState==='opening')return t('museOpening');
   if(museConnState==='installing')return t('museNoSpaceTitle');
-  if(museConnState==='failed')return t('museConnectFailed')+' '+t(museConnReason==='window-closed'?'museFailWindowClosed':museConnReason==='install-request'?'museFailInstall':museConnReason==='verify'?'museFailVerify':'museFailTimeout');
+  if(museConnState==='cancelled')return t('connectCancelled');
+  if(museConnState==='failed')return t('museConnectFailed')+' '+t(museConnReason==='install-request'?'museFailInstall':museConnReason==='verify'?'museFailVerify':'museFailTimeout');
   return '';
 }
 api.onMuseConnectStatus(d=>{
@@ -1386,7 +1422,8 @@ function googleConnText(){
   if(googleConnState==='waiting-login')return t('googleWaitingLogin');
   if(googleConnState==='searching')return t('googleSearching');
   if(googleConnState==='opening')return t('googleOpening');
-  if(googleConnState==='failed')return t('googleConnectFailed');
+  if(googleConnState==='cancelled')return t('connectCancelled');
+  if(googleConnState==='failed')return googleConnReason==='verify'?t('googleFailVerify'):t('googleConnectFailed');
   return '';
 }
 api.onGoogleConnectStatus(d=>{

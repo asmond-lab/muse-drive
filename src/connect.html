@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Muse Drive</title>
+<style>
+:root{--panel:#fff;--text:#1b1b1b;--muted:#666;--border:#e3e3e3;--accent:#6d5df6;--ok:#1a9e54;--bad:#d93025}
+@media(prefers-color-scheme:dark){:root{--panel:#2b2b2b;--text:#f0f0f0;--muted:#aaa;--border:#444;--accent:#9a8cff}}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;font:14px "Segoe UI",system-ui,sans-serif;color:var(--text);background:var(--panel)}
+#bar{height:100%;display:flex;flex-direction:column}
+#brand{display:flex;align-items:center;gap:10px;padding:12px 16px 4px;
+  background:linear-gradient(120deg,#7b61ff,#2f8fe8);color:#fff}
+#brand .mark{width:30px;height:30px;border-radius:8px;background:rgba(255,255,255,.22);
+  display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px}
+#brand h1{font-size:15px;margin:0;font-weight:600;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#brand button{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:6px;
+  padding:6px 12px;cursor:pointer;font:inherit}
+#brand button:hover{background:rgba(255,255,255,.3)}
+#sub{padding:8px 16px 0;color:var(--muted);font-size:12.5px;line-height:1.45}
+#steps{display:flex;align-items:center;gap:6px;padding:10px 16px 4px}
+.step{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12.5px;white-space:nowrap}
+.step .dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--border);
+  display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;background:var(--panel)}
+.step.on{color:var(--text);font-weight:600}
+.step.on .dot{border-color:var(--accent);color:var(--accent)}
+.step.done{color:var(--ok)}
+.step.done .dot{border-color:var(--ok);background:var(--ok);color:#fff}
+.line{flex:1;height:2px;background:var(--border);border-radius:2px;min-width:14px}
+#status{display:flex;align-items:center;gap:8px;padding:6px 16px 12px;font-size:13px;min-height:34px}
+#status.bad{color:var(--bad)}
+#status.good{color:var(--ok);font-weight:600}
+.spin{width:15px;height:15px;flex:none;border-radius:50%;border:2px solid var(--border);
+  border-top-color:var(--accent);animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+#retryBtn{display:none;background:var(--accent);color:#fff;border:0;border-radius:6px;
+  padding:7px 14px;cursor:pointer;font:inherit;margin-left:auto}
+</style></head>
+<body><div id="bar">
+  <div id="brand"><div class="mark">M</div><h1 id="title"></h1>
+    <button id="cancelBtn" type="button"></button></div>
+  <div id="sub"></div>
+  <div id="steps">
+    <div class="step" id="step1"><span class="dot">1</span><span id="step1t"></span></div>
+    <div class="line"></div>
+    <div class="step" id="step2"><span class="dot">2</span><span id="step2t"></span></div>
+    <div class="line"></div>
+    <div class="step" id="step3"><span class="dot">3</span><span id="step3t"></span></div>
+  </div>
+  <div id="status"><span class="spin" id="spin"></span><span id="statusText"></span>
+    <button id="retryBtn" type="button"></button></div>
+</div>
+<script src="i18n.js"></script>
+<script>
+const q=new URLSearchParams(location.search);
+const service=q.get('service')==='google'?'google':'muse';
+let lang=I18N.normalize(q.get('lang')||navigator.language);
+const t=(k,v)=>I18N.t(lang,k,v);
+const $=id=>document.getElementById(id);
+function statusText(state,reason){
+  if(state==='connected')return t('connected');
+  if(state==='cancelled')return t('connectCancelled');
+  if(state==='failed'){
+    if(service==='google')return t(reason==='verify'?'googleFailVerify':'googleConnectFailed');
+    return t('museConnectFailed')+' '+t(reason==='install-request'?'museFailInstall':
+      reason==='verify'?'museFailVerify':reason==='timeout'?'museFailTimeout':'museFailWindowClosed');
+  }
+  if(state==='waiting-login')return t(service==='google'?'googleWaitingLogin':'museWaitingLogin');
+  if(state==='installing')return t('museNoSpaceTitle');
+  if(state==='opening')return t(service==='google'?'googleOpening':'museOpening');
+  return t(service==='google'?'googleSearching':'museSearching');
+}
+function render(state,reason){
+  document.documentElement.lang=lang;
+  $('title').textContent=t(service==='google'?'connectTitleGoogle':'connectTitleMuse');
+  $('sub').textContent=t(service==='google'?'connectSubtitleGoogle':'connectSubtitleMuse');
+  $('cancelBtn').textContent=t('cancel');
+  $('retryBtn').textContent=t('retry');
+  $('step1t').textContent=t('connectStepLogin');
+  $('step2t').textContent=t('connectStepVerify');
+  $('step3t').textContent=t('connectStepDone');
+  const step=state==='waiting-login'?1:state==='connected'?3:2;
+  [1,2,3].forEach(n=>{
+    const el=$('step'+n);
+    el.className='step'+(state==='connected'||n<step?' done':n===step&&state!=='failed'&&state!=='cancelled'?' on':'');
+    el.querySelector('.dot').textContent=(state==='connected'||n<step)?'✓':String(n);
+  });
+  $('statusText').textContent=statusText(state,reason);
+  $('status').className=state==='failed'?'bad':state==='connected'?'good':'';
+  $('spin').style.display=(state==='failed'||state==='connected'||state==='cancelled')?'none':'block';
+  $('retryBtn').style.display=state==='failed'?'block':'none';
+  $('cancelBtn').style.display=state==='connected'?'none':'block';
+}
+$('cancelBtn').onclick=()=>window.api&&api.cancelConnect(service);
+$('retryBtn').onclick=()=>window.api&&api.retryConnect(service);
+if(window.api&&api.onConnectHeader)api.onConnectHeader(d=>{
+  if(d&&d.lang)lang=I18N.normalize(d.lang);
+  render((d&&d.state)||'waiting-login',(d&&d.reason)||'');
+});
+render('waiting-login','');
+</script>
+</body></html>
