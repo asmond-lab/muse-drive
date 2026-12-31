@@ -73,6 +73,15 @@ npm run dist     # Windows インストーラーをビルド
 
 リリースは GitHub Actions の Windows ランナーでビルドされ、自動更新情報とともに公開されます。
 
+
+Rust 移植版は [`rust/`](rust/README.md) にあります。アプリのロジックはすべて Rust で（Tauri シェル、サインインページと表示はシステム WebView）、Rust ビルドへ切り替わるまでは現在のリリースは上記の Electron アプリです。
+
+```bash
+cd rust
+cargo test -p muse-drive-core
+cargo tauri build   # Windows インストーラー
+```
+
 ## 貢献
 
 Issue と Pull Request を歓迎します。変更は小さく、可能であれば Windows でテストしてください。

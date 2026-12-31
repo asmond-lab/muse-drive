@@ -1,0 +1,1 @@
+{"$schema":"../gen/schemas/desktop-schema.json","description":"Main and connect-header windows: app commands plus dialog/opener/clipboard/updater plugins. Remote sign-in pages get no capabilities.","identifier":"default","permissions":["core:default","dialog:default","opener:default","clipboard-manager:allow-write-text","updater:default"],"windows":["main","connect-header-*"]}

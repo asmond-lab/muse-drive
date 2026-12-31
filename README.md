@@ -73,6 +73,15 @@ npm run dist     # build the Windows installer
 
 Releases are built by GitHub Actions on Windows runners and published with auto-update metadata.
 
+
+The Rust port lives in [`rust/`](rust/README.md): all app logic in Rust (Tauri shell, system WebView for sign-in pages and display). The Electron app above is what current releases ship until the Rust build takes over.
+
+```bash
+cd rust
+cargo test -p muse-drive-core
+cargo tauri build   # Windows installer
+```
+
 ## Contribute
 
 Issues and pull requests are welcome. Keep changes small, and please test on Windows if you can.

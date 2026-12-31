@@ -73,6 +73,15 @@ npm run dist     # 构建 Windows 安装程序
 
 发布由 GitHub Actions 的 Windows 运行器构建，并附带自动更新信息。
 
+
+Rust 移植版位于 [`rust/`](rust/README.md)：应用逻辑全部用 Rust 编写（Tauri 外壳，登录页面和界面显示使用系统 WebView）。在切换到 Rust 构建之前，当前发布版本仍是上面的 Electron 应用。
+
+```bash
+cd rust
+cargo test -p muse-drive-core
+cargo tauri build   # Windows 安装程序
+```
+
 ## 贡献
 
 欢迎提交 Issue 和 Pull Request。改动尽量小，如有可能请在 Windows 上测试。

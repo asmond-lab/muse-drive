@@ -73,6 +73,15 @@ npm run dist     # 윈도우 설치 파일 빌드
 
 릴리스는 GitHub Actions 윈도우 러너에서 빌드돼 자동업데이트 정보와 함께 공개됩니다.
 
+
+Rust 포팅은 [`rust/`](rust/README.md)에 있습니다. 앱 로직은 전부 Rust이고(Tauri 셸, 로그인 페이지와 화면 표시는 시스템 WebView), Rust 빌드가 전환되기 전까지 현재 릴리스는 위 Electron 앱입니다.
+
+```bash
+cd rust
+cargo test -p muse-drive-core
+cargo tauri build   # 윈도우 설치 파일
+```
+
 ## 기여
 
 이슈와 풀 리퀘스트를 환영합니다. 변경은 작게, 가능하면 윈도우에서 테스트해 주세요.

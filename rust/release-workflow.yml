@@ -1,0 +1,70 @@
+# Replacement for .github/workflows/release.yml once the Rust/Tauri app
+# becomes the shipped app. Muse cannot edit workflow files (the GitHub
+# app has no workflow permission), so the repo owner copies this file
+# over .github/workflows/release.yml manually. It also needs one repo
+# secret: TAURI_SIGNING_PRIVATE_KEY (the updater signing key), added
+# under Settings -> Secrets and variables -> Actions.
+name: Release Windows app
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check whether this version is already released
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(node -p "require('./rust/src-tauri/tauri.conf.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release v$VERSION already exists; skipping publish."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.exists == 'false'
+        uses: dtolnay/rust-toolchain@stable
+      - if: steps.check.outputs.exists == 'false'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Generate app icon and banner
+        if: steps.check.outputs.exists == 'false'
+        shell: bash
+        run: |
+          pip install --quiet pillow
+          python tools/make_art.py
+      - name: Build NSIS installer and publish GitHub release
+        if: steps.check.outputs.exists == 'false'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        with:
+          projectPath: rust
+          tagName: v__VERSION__
+          releaseName: Muse Drive v__VERSION__
+          releaseBody: See the assets below to download and install this version.
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true
+      - name: Commit generated artwork
+        if: steps.check.outputs.exists == 'false'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add assets/banner.png assets/icon.png build/icon.png build/icon.ico
+          if ! git diff --cached --quiet; then
+            git commit -m "Add generated icon and banner [skip ci]"
+            git push
+          fi
