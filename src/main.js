@@ -207,7 +207,7 @@ async function googleAuthHeaders() {
   return headers;
 }
 async function googleRefreshKey() {
-  const r = await googleSession().fetch('https://drive.google.com/drive/my-drive');
+  const r = await googleSession().fetch('https://drive.google.com/drive/my-drive', { credentials: 'include' });
   const html = await r.text();
   const key = html.match(/AIza[0-9A-Za-z_-]{35}/);
   if (key) googleKey = key[0];
@@ -221,7 +221,7 @@ async function gApi(pathname, opts = {}, retry = true) {
   const sep = pathname.includes('?') ? '&' : '?';
   const url = 'https://clients6.google.com' + pathname +
     (googleKey ? sep + 'key=' + encodeURIComponent(googleKey) : '');
-  const r = await googleSession().fetch(url, { ...opts,
+  const r = await googleSession().fetch(url, { credentials: 'include', ...opts,
     headers: { ...(await googleAuthHeaders()), ...(opts.headers || {}) } });
   if ((r.status === 401 || r.status === 403) && retry) {
     googleKey = '';
@@ -340,13 +340,13 @@ async function gDownloadBytes(id, mime) {
   const exp = exportMap[mime];
   let url = exp ? `https://docs.google.com/${exp[0]}/d/${id}/export?format=${exp[1]}`
     : `https://drive.google.com/uc?export=download&id=${encodeURIComponent(id)}`;
-  let r = await googleSession().fetch(url);
+  let r = await googleSession().fetch(url, { credentials: 'include' });
   let buf = Buffer.from(await r.arrayBuffer());
   // Large files land on a virus-scan confirmation page first.
   if (!exp && (r.headers.get('content-type') || '').includes('text/html')) {
     const confirm = buf.toString('utf8').match(/confirm=([0-9A-Za-z_-]+)/);
     if (confirm) {
-      r = await googleSession().fetch(url + '&confirm=' + confirm[1]);
+      r = await googleSession().fetch(url + '&confirm=' + confirm[1], { credentials: 'include' });
       buf = Buffer.from(await r.arrayBuffer());
     }
   }
@@ -424,17 +424,50 @@ ipcMain.handle('muse-disconnect', async () => {
   await museSession().clearStorageData().catch(() => {});
   return true;
 });
-async function museCall(action, args) {
+// One action call against a candidate endpoint. The viewer_assertion
+// captured when the space was opened is short-lived, so a stale one must
+// not make a live sign-in session look expired: try with it, then without
+// it, always sending the session cookies (credentials:'include' — without
+// it, a main-process fetch sends no cookies at all and every call 401s).
+async function museCallRaw(action, args, endpoint, assertion) {
+  const variants = assertion ? [assertion, ''] : [''];
+  let last = null;
+  for (const a of variants) {
+    const url = endpoint + (a ? '?viewer_assertion=' + encodeURIComponent(a) : '');
+    const r = await museSession().fetch(url, { method: 'POST', credentials: 'include',
+      headers: { 'content-type': 'application/json',
+        Origin: 'https://muse.ai', Referer: 'https://muse.ai/' },
+      body: JSON.stringify({ action, args: args || {}, actionCallId: crypto.randomUUID() }) });
+    const j = await r.json().catch(() => null);
+    if (r.ok && j && !j.error) {
+      if (a !== (S().museAssertion || '')) { S().museAssertion = a; saveS(); }
+      return { ok: true, data: j.data };
+    }
+    last = { ok: false, status: r.status,
+      message: (j && (j.error && (j.error.message || j.error))) || ('Muse error ' + r.status) };
+    if (r.status !== 401 && r.status !== 403) break;
+  }
+  return last;
+}
+let museRefreshPromise = null;
+async function museCall(action, args, opts = {}) {
   const endpoint = S().museEndpoint;
-  if (!endpoint) throw new Error(t('museNotConnected'));
-  const url = endpoint + (S().museAssertion ? '?viewer_assertion=' + encodeURIComponent(S().museAssertion) : '');
-  const r = await museSession().fetch(url, { method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ action, args: args || {}, actionCallId: crypto.randomUUID() }) });
-  const j = await r.json().catch(() => null);
-  if (r.status === 401 || r.status === 403) throw new Error(t('museSessionExpired'));
-  if (!r.ok || !j || j.error) throw new Error((j && (j.error.message || j.error)) || ('Muse error ' + r.status));
-  return j.data;
+  if (endpoint) {
+    const r = await museCallRaw(action, args, endpoint, S().museAssertion || '');
+    if (r.ok) return r.data;
+    if (r.status !== 401 && r.status !== 403) throw new Error(r.message);
+    if (opts.internal) throw new Error(t('museSessionExpired'));
+  } else if (opts.internal) throw new Error(t('museNotConnected'));
+  // Auth failed (or never connected): reopen the sign-in window, let the
+  // user sign in again if needed, re-verify getDrive there, then retry the
+  // original call once instead of stranding them on an "expired" error.
+  museRefreshPromise ??= startMuseConnect().finally(() => { museRefreshPromise = null; });
+  const reconnected = await museRefreshPromise.catch(() => false);
+  if (reconnected && S().museEndpoint) {
+    const r = await museCallRaw(action, args, S().museEndpoint, S().museAssertion || '');
+    if (r.ok) return r.data;
+  }
+  throw new Error(t('museSessionExpired'));
 }
 ipcMain.handle('muse-action', (_e, action, args) => museCall(action, args));
 async function museUploadOne(p, folderId, state) {
@@ -459,17 +492,17 @@ ipcMain.handle('muse-upload', async (_e, localPaths, folderId) => {
 });
 ipcMain.handle('muse-download', async (_e, name, url) => {
   if (!url) throw new Error(t('noDownloadUrl'));
-  const r = await museSession().fetch(url);
+  const r = await museSession().fetch(url, { credentials: 'include' });
   if (!r.ok) throw new Error('Muse error ' + r.status);
   return saveDownload(name, Buffer.from(await r.arrayBuffer()));
 });
 ipcMain.handle('muse-preview', async (_e, name, url) => {
   if (!url) return { kind: 'none' };
-  const r = await museSession().fetch(url);
+  const r = await museSession().fetch(url, { credentials: 'include' });
   if (!r.ok) return { kind: 'none' };
   return previewBytes(Buffer.from(await r.arrayBuffer()), name);
 });
-let museConnectWin = null;
+let museConnectWin = null, museConnectPromise = null, museConnectSettle = null;
 // Probe every frame (main page + space iframe) instead of guessing from the
 // top document alone. The Drive space renders inside an iframe whose URL the
 // top page cannot see, and its screen has no composer/nav elements, which is
@@ -505,8 +538,10 @@ function parseUsage(text) {
   const mult = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12 }[m[2].toUpperCase()] || 1;
   return { usageBytes: Math.round(parseFloat(m[1]) * mult), quotaBytes: 150 * 1e9 };
 }
-ipcMain.handle('muse-connect', async () => {
-  if (museConnectWin && !museConnectWin.isDestroyed()) { museConnectWin.focus(); return { pending: true }; }
+ipcMain.handle('muse-connect', async () => { startMuseConnect(); return { pending: true }; });
+function startMuseConnect() {
+  if (museConnectWin && !museConnectWin.isDestroyed()) { museConnectWin.focus(); return museConnectPromise || Promise.resolve(false); }
+  museConnectPromise = new Promise(res => { museConnectSettle = res; });
   museConnectWin = new BrowserWindow({ width: 1100, height: 760, title: t('museConnectTitle'),
     parent: win, autoHideMenuBar: true,
     webPreferences: { partition: 'persist:muse', contextIsolation: true, nodeIntegration: false } });
@@ -524,6 +559,7 @@ ipcMain.handle('muse-connect', async () => {
   const finish = (usage) => {
     if (usage) { S().museUsageBytes = usage.usageBytes; S().museQuotaBytes = usage.quotaBytes; }
     saveS(); finished = true; clearInterval(timer);
+    if (museConnectSettle) { museConnectSettle(true); museConnectSettle = null; }
     setState('connected');
     send('muse-connected', { usageBytes: S().museUsageBytes || null, quotaBytes: S().museQuotaBytes || null });
     if (museConnectWin && !museConnectWin.isDestroyed()) museConnectWin.close();
@@ -532,7 +568,7 @@ ipcMain.handle('muse-connect', async () => {
   const timer = setInterval(async () => {
     if (finished || busy) return;
     if (!museConnectWin || museConnectWin.isDestroyed()) { clearInterval(timer); return; }
-    if (Date.now() > deadline) { finished = true; clearInterval(timer); setState('failed', 'timeout', lastDetail); return; }
+    if (Date.now() > deadline) { finished = true; clearInterval(timer); if (museConnectSettle) { museConnectSettle(false); museConnectSettle = null; } setState('failed', 'timeout', lastDetail); return; }
     busy = true;
     try {
       const probes = await probeFrames(museConnectWin.webContents);
@@ -597,7 +633,7 @@ ipcMain.handle('muse-connect', async () => {
           const prev = { e: S().museEndpoint, a: S().museAssertion };
           S().museEndpoint = u.toString(); S().museAssertion = assertion;
           try {
-            const data = await museCall('getDrive', {});
+            const data = await museCall('getDrive', {}, { internal: true });
             if (data && Array.isArray(data.files)) {
               finish({ usageBytes: data.usageBytes ?? (usage && usage.usageBytes) ?? null,
                 quotaBytes: data.quotaBytes ?? (usage && usage.quotaBytes) ?? null });
@@ -621,18 +657,15 @@ ipcMain.handle('muse-connect', async () => {
             } catch {}
           }
         }
-        // The space screen itself is open: that is connected, even if the
-        // verification call lags — but only keep an endpoint we have real
-        // evidence for (see trusted above), never a guessed page URL.
-        const fallback = ordered.find(c => trusted.has(c));
-        if (spaceOpenTicks >= 3 && fallback) {
-          let u; try { u = new URL(fallback); } catch { u = null; }
-          if (u) {
-            S().museAssertion = u.searchParams.get('viewer_assertion') || '';
-            u.search = ''; u.hash = ''; S().museEndpoint = u.toString();
-            finish(usage);
-            return;
-          }
+        // Never mark connected on the strength of the open screen alone:
+        // that saved an unverified endpoint/assertion and every later
+        // action failed as "session expired". Keep verifying; if the
+        // space is open but no candidate endpoint answers getDrive for
+        // ~45s, say so plainly and leave the window open.
+        if (spaceOpenTicks >= 30) {
+          finished = true; clearInterval(timer);
+          if (museConnectSettle) { museConnectSettle(false); museConnectSettle = null; }
+          setState('failed', 'verify', detail);
         }
         return;
       }
@@ -703,18 +736,21 @@ ipcMain.handle('muse-connect', async () => {
           installSent = true;
         } catch {
           lastInstallFailAt = Date.now();
-          if (installAttempts >= 3) { installFailed = true; setState('failed', 'install-request', detail); }
+          if (installAttempts >= 3) { installFailed = true; if (museConnectSettle) { museConnectSettle(false); museConnectSettle = null; } setState('failed', 'install-request', detail); }
           else setState('searching', '', detail);
         }
       }
     } catch {} finally { busy = false; }
   }, 1500);
   museConnectWin.on('closed', () => {
-    clearInterval(timer); museConnectWin = null;
-    if (!finished) setState('failed', 'window-closed', lastDetail);
+    clearInterval(timer); museConnectWin = null; museConnectPromise = null;
+    if (!finished) {
+      if (museConnectSettle) { museConnectSettle(false); museConnectSettle = null; }
+      setState('failed', 'window-closed', lastDetail);
+    }
   });
-  return { pending: true };
-});
+  return museConnectPromise;
+}
 
 // ---------- Auto update (GitHub Releases: asmond-lab/muse-drive) ----------
 function setupAutoUpdate() {

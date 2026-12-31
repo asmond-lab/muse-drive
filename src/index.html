@@ -118,6 +118,9 @@ function toast(m){const el=$('toast');el.textContent=m;el.style.display='block';
 // Auth failures arrive as localized messages from the main process, so match
 // every language's wording plus raw status codes.
 const isAuthError=m=>/expired|not connected|401|403|만료|연결되지|切れ|接続されていません|过期|尚未连接/i.test(m||'');
+// Never show raw Electron IPC errors ("Error invoking remote method ...").
+function cleanErr(e){let m=String((e&&e.message)||e||'').replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/,'');
+  if(isAuthError(m))return source==='google'?t('googleSessionExpired'):t('museSessionExpired');return m}
 function fmtSize(n){if(!n)return'0 B';const u=['B','KB','MB','GB','TB'];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+' '+u[i]}
 function fmtDate(ms){if(!ms)return'';const d=new Date(ms);return d.toLocaleDateString(I18N.LOCALES[lang])+' '+d.toLocaleTimeString(I18N.LOCALES[lang],{hour:'2-digit',minute:'2-digit'})}
 // Mac-style SVG icons (inline, no emoji): blue folder, white page with folded
@@ -230,7 +233,7 @@ async function go(src,newStack,push=true){
   source=src;stack=newStack;selected.clear();anchor=null;focusId=null;query='';$('search').value='';updateSearchClear();
   let ok=true;
   try{await loadEntries()}catch(e){
-    ok=false;entries=[];toast(e.message||String(e));
+    ok=false;entries=[];toast(cleanErr(e));
     // A saved flag is not proof the session still works: if the load fails
     // with an auth error, stop showing "connected" so the sidebar/settings
     // point at reconnecting instead of an empty, broken drive.
@@ -270,7 +273,7 @@ async function openEntry(e){
     return go(source,[...stack,{id:source==='muse'?e.rawId:e.id,name:e.name}]);
   }
   if(source==='local'){
-    const err=await api.open(e.path).catch(err=>err.message||String(err));
+    const err=await api.open(e.path).catch(err=>cleanErr(err));
     if(err)toast(t('openFail',{msg:err}));
     return;
   }
@@ -287,7 +290,7 @@ async function openSelected(){
   if(!files.length)return openEntry(list[0]);
   if(source!=='local')return preview(files[0]);
   for(const e of files){
-    const err=await api.open(e.path).catch(err=>err.message||String(err));
+    const err=await api.open(e.path).catch(err=>cleanErr(err));
     if(err)toast(t('openFail',{msg:err}));
   }
 }
@@ -337,7 +340,7 @@ async function preview(e){
     renderPreview(e,body);
   }catch(err){
     if(seq!==previewSeq)return;
-    renderPreview(e,'<p>'+esc(err.message||String(err))+'</p>');
+    renderPreview(e,'<p>'+esc(cleanErr(err))+'</p>');
   }
 }
 $('previewModal').addEventListener('click',e=>{if(e.target.id==='previewModal')closePreview()});
@@ -731,7 +734,7 @@ async function dropInto(ev,destEntry){
     if(ev.ctrlKey||ev.metaKey)await copyIds(drag.ids,destEntry);
     else await moveIds(drag.ids,destEntry);
     refresh();
-  }catch(err){toast(err.message||String(err))}
+  }catch(err){toast(cleanErr(err))}
 }
 // Sidebar drop targets, like Explorer's navigation pane: drag items onto
 // Muse Drive / Google Drive / a quick-access folder or drive to move them
@@ -797,7 +800,7 @@ function bindSidebarDrops(s){
     el.addEventListener('dragleave',()=>el.classList.remove('drop'));
     el.addEventListener('drop',async ev=>{
       ev.preventDefault();ev.stopPropagation();el.classList.remove('drop');
-      try{await sidebarDrop(ev,el)}catch(err){toast(err.message||String(err))}
+      try{await sidebarDrop(ev,el)}catch(err){toast(cleanErr(err))}
     });
   });
 }
@@ -919,7 +922,7 @@ document.addEventListener('pointerup',endRubber);
 document.addEventListener('pointercancel',endRubber);
 
 // ---------- Operations ----------
-async function guard(fn){try{await fn();return true}catch(e){toast(e.message||String(e));return false}}
+async function guard(fn){try{await fn();return true}catch(e){toast(cleanErr(e));return false}}
 // Explorer-style create: the new item is selected and dropped straight
 // into rename mode, so naming it is part of creating it.
 async function createAndRename(create){
@@ -1230,6 +1233,13 @@ document.addEventListener('keydown',ev=>{
   else if(ev.shiftKey&&(k==='D'||k==='d')){ev.preventDefault();doDelete(true)}
   else if(k==='Delete')doDelete(ev.shiftKey);
   else if(ev.altKey&&ev.shiftKey&&k.toLowerCase()==='p'){ev.preventDefault();toggleDetailsPane()}
+  // Explorer-style Alt+P: preview the focused (or first selected) file
+  // in-app without opening it; folders are skipped. Stepping with the
+  // arrow keys inside the preview keeps working as before.
+  else if(ev.altKey&&!ev.shiftKey&&!ev.ctrlKey&&!ev.metaKey&&k.toLowerCase()==='p'){
+    const e=[entryById(focusId),...selEntries()].find(x=>x&&!x.isDir);
+    if(e){ev.preventDefault();selectOnly(e.id);preview(e)}
+  }
   else if(k==='F2')startRename();
   else if(ev.altKey&&k==='Enter'&&selected.size){ev.preventDefault();showProperties()}
   else if(k==='Enter'&&selected.size)openSelected();
@@ -1363,7 +1373,7 @@ function museConnText(){
   if(museConnState==='searching')return t('museSearching');
   if(museConnState==='opening')return t('museOpening');
   if(museConnState==='installing')return t('museNoSpaceTitle');
-  if(museConnState==='failed')return t('museConnectFailed')+' '+t(museConnReason==='window-closed'?'museFailWindowClosed':museConnReason==='install-request'?'museFailInstall':'museFailTimeout');
+  if(museConnState==='failed')return t('museConnectFailed')+' '+t(museConnReason==='window-closed'?'museFailWindowClosed':museConnReason==='install-request'?'museFailInstall':museConnReason==='verify'?'museFailVerify':'museFailTimeout');
   return '';
 }
 api.onMuseConnectStatus(d=>{
