@@ -91,6 +91,7 @@
 .steps .step.done{color:#137333}.steps .step.done .dot{border-color:#1a9e54;background:#1a9e54;color:#fff}
 .steps .line{flex:1;height:2px;background:var(--border);border-radius:2px;min-width:14px}
 .connState{font-weight:600}.connState.bad{color:#d93025}
+.helpDetails{margin:12px 0}.helpDetails summary{cursor:pointer;font-weight:600;padding:6px 0}
 </style></head>
 <body><div id="app">
 <div id="cmd"></div>
@@ -1434,6 +1435,15 @@ $('side').addEventListener('keydown',ev=>{
 });
 document.addEventListener('keydown',ev=>{
   if(ev.key==='F6'&&$('settingsModal').style.display!=='flex'&&$('previewModal').style.display!=='flex'){ev.preventDefault();cyclePane(ev.shiftKey?-1:1);return}
+  // Explorer-style F1: help/settings (connection state + shortcuts) from
+  // anywhere, including the search box; F1 again closes it. Preview keeps
+  // its own keys, so F1 does not stack settings over a preview.
+  if(ev.key==='F1'&&$('previewModal').style.display!=='flex'){
+    ev.preventDefault();
+    if($('settingsModal').style.display==='flex'){$('settingsModal').style.display='none';$('view').focus()}
+    else openSettings();
+    return;
+  }
   if(/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
   if(ev.isComposing)return;
   if($('menu').style.display==='block')return;
@@ -1597,9 +1607,9 @@ $('view').addEventListener('wheel',ev=>{
 },{passive:false});
 
 // ---------- Settings ----------
-const CONNECTING=['waiting-login','searching','opening','installing'];
+const CONNECTING=['waiting-login','searching','opening','installing','window-hidden'];
 function stepsHtml(state,connected){
-  const step=connected||state==='connected'?3:state==='waiting-login'?1:CONNECTING.includes(state)?2:0;
+  const step=connected||state==='connected'?3:(state==='waiting-login'||state==='window-hidden')?1:CONNECTING.includes(state)?2:0;
   if(!step)return '';
   const one=(n,label)=>'<div class="step'+(step> n||step===3&&n<=3&&connected?' done':n===step?' on':n<step?' done':'')+'"><span class="dot">'+(n<step||step===3?'✓':n)+'</span>'+esc(label)+'</div>';
   return '<div class="steps">'+one(1,t('connectStepLogin'))+'<div class="line"></div>'+
@@ -1617,7 +1627,8 @@ function connCard(o){
     (o.state&&o.state!=='connected'?'<p class="connState'+(o.state==='failed'?' bad':'')+'">'+esc(o.stateText)+'</p>':'')+
     (o.state==='failed'&&o.detail?'<p class="connDetail">'+esc(o.detail)+'</p>':'')+
     (connecting
-      ?'<button class="ghost" id="'+o.cancelId+'">'+esc(t('cancel'))+'</button>'
+      ?'<button id="'+o.reopenId+'">'+esc(t('reopenConnectWindow'))+'</button>'+
+       '<button class="ghost" id="'+o.cancelId+'">'+esc(t('cancel'))+'</button>'
       :'<button id="'+o.connectId+'">'+esc(o.state==='failed'?t('retry'):o.connected?t('reconnect'):t('connect'))+'</button>')+
     (o.connected&&!connecting?'<button class="ghost" id="'+o.discId+'">'+esc(t('disconnect'))+'</button>':'')+
     (o.extra||'')+'</div>';
@@ -1628,27 +1639,32 @@ async function openSettings(){
     connCard({title:t('museDrive'),connected:museConnected,state:museConnState,detail:museConnDetail,
       stateText:museConnText(),setup:t('museSetup'),hint:t('museConnectHint'),
       sub:museConnected&&museUsage&&museUsage.quotaBytes?t('storageUsed',{used:fmtSize(museUsage.usageBytes),total:fmtSize(museUsage.quotaBytes)}):'',
-      connectId:'museConnectBtn',cancelId:'museCancelBtn',discId:'museDiscBtn',
+      connectId:'museConnectBtn',cancelId:'museCancelBtn',reopenId:'museReopenBtn',discId:'museDiscBtn',
       extra:(museConnState==='installing'?'<h4>'+esc(t('museNoSpaceTitle'))+'</h4><p>'+esc(t('museNoSpaceBody'))+'</p>':'')+
         '<button class="ghost" id="spaceGuideBtn">'+esc(t('spaceGuide'))+'</button>'})+
     connCard({title:t('googleDrive'),connected:googleConnected,state:googleConnState,detail:googleConnDetail,
       stateText:googleConnText(),setup:t('googleSetup'),
       sub:googleConnected&&googleEmail?googleEmail:'',
-      connectId:'gConnectBtn',cancelId:'gCancelBtn',discId:'gDiscBtn'})+
+      connectId:'gConnectBtn',cancelId:'gCancelBtn',reopenId:'gReopenBtn',discId:'gDiscBtn'})+
     '<h3>'+esc(t('language'))+'</h3><p>'+
     I18N.LANGS.map(l=>'<button class="ghost" data-lang="'+l+'">'+({en:'English',ko:'한국어',ja:'日本語','zh-CN':'简体中文'})[l]+'</button>').join('')+'</p>'+
-    '<p>'+esc(t('helpShortcuts'))+'</p>'+
+    '<details class="helpDetails"><summary>'+esc(t('shortcutsTitle'))+'</summary>'+
+    '<p>'+esc(t('helpShortcuts'))+'</p></details>'+
     '<button class="ghost" id="settingsClose">'+esc(t('close'))+'</button>';
   $('settingsModal').style.display='flex';
   $('settingsClose').onclick=()=>$('settingsModal').style.display='none';
   const on=(id,fn)=>{const el=$(id);if(el)el.onclick=fn};
   on('museConnectBtn',()=>guard(async()=>{await api.museConnect()}));
-  on('museCancelBtn',()=>guard(async()=>{await api.cancelConnect('muse')}));
+  on('museReopenBtn',()=>guard(async()=>{await api.museConnect()}));
+  on('museCancelBtn',()=>guard(async()=>{await api.cancelConnect('muse');
+    if(CONNECTING.includes(museConnState)){museConnState='cancelled';openSettings();renderSide()}}));
   on('spaceGuideBtn',()=>api.openExternal('https://github.com/asmond-lab/muse-drive#install-the-muse-drive-space'));
   on('museDiscBtn',()=>guard(async()=>{
     await api.museDisconnect();museConnected=false;museData=null;museAll=[];museConnState='';museConnReason='';museConnDetail='';openSettings();renderAll()}));
   on('gConnectBtn',()=>guard(async()=>{await api.googleConnect()}));
-  on('gCancelBtn',()=>guard(async()=>{await api.cancelConnect('google')}));
+  on('gReopenBtn',()=>guard(async()=>{await api.googleConnect()}));
+  on('gCancelBtn',()=>guard(async()=>{await api.cancelConnect('google');
+    if(CONNECTING.includes(googleConnState)){googleConnState='cancelled';openSettings();renderSide()}}));
   on('gDiscBtn',()=>guard(async()=>{
     await api.googleDisconnect();googleConnected=false;googleEmail='';googleAbout=null;googleConnState='';googleConnReason='';googleConnDetail='';openSettings();renderAll()}));
   $('settingsBox').querySelectorAll('[data-lang]').forEach(b=>b.onclick=()=>{
@@ -1673,12 +1689,13 @@ api.onGoogleConnected(async(d)=>{
   openRoot('google');
 });
 function museConnText(){
+  if(museConnState==='window-hidden')return t('connectWindowHidden');
   if(museConnState==='waiting-login')return t('museWaitingLogin');
   if(museConnState==='searching')return t('museSearching');
   if(museConnState==='opening')return t('museOpening');
   if(museConnState==='installing')return t('museNoSpaceTitle');
   if(museConnState==='cancelled')return t('connectCancelled');
-  if(museConnState==='failed')return t('museConnectFailed')+' '+t(museConnReason==='install-request'?'museFailInstall':museConnReason==='verify'?'museFailVerify':'museFailTimeout');
+  if(museConnState==='failed')return t('museConnectFailed')+' '+t(museConnReason==='window'?'connectFailWindow':museConnReason==='install-request'?'museFailInstall':museConnReason==='verify'?'museFailVerify':'museFailTimeout');
   return '';
 }
 api.onMuseConnectStatus(d=>{
@@ -1688,11 +1705,12 @@ api.onMuseConnectStatus(d=>{
   renderSide();
 });
 function googleConnText(){
+  if(googleConnState==='window-hidden')return t('connectWindowHidden');
   if(googleConnState==='waiting-login')return t('googleWaitingLogin');
   if(googleConnState==='searching')return t('googleSearching');
   if(googleConnState==='opening')return t('googleOpening');
   if(googleConnState==='cancelled')return t('connectCancelled');
-  if(googleConnState==='failed')return googleConnReason==='verify'?t('googleFailVerify'):t('googleConnectFailed');
+  if(googleConnState==='failed')return googleConnReason==='window'?t('connectFailWindow'):googleConnReason==='verify'?t('googleFailVerify'):t('googleConnectFailed');
   return '';
 }
 api.onGoogleConnectStatus(d=>{

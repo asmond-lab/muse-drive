@@ -70,6 +70,19 @@ function keepPopupsInView(wc) {
     return { action: 'deny' };
   });
 }
+// Bring a connect window to the front, above the main window (whose
+// settings modal otherwise covers it), and give it focus. The always-on-top
+// flag is only held briefly so the window does not pin itself over other
+// apps while the user signs in.
+function raiseWindow(bw) {
+  if (!bw || bw.isDestroyed()) return;
+  try { if (bw.isMinimized && bw.isMinimized()) bw.restore(); } catch {}
+  bw.show();
+  try { bw.setAlwaysOnTop(true); } catch {}
+  try { if (bw.moveTop) bw.moveTop(); } catch {}
+  bw.focus();
+  setTimeout(() => { try { if (!bw.isDestroyed()) bw.setAlwaysOnTop(false); } catch {} }, 1500);
+}
 function createConnectWindow(service, partition, title) {
   const bg = nativeTheme.shouldUseDarkColors ? '#2b2b2b' : '#ffffff';
   if (typeof BaseWindow === 'function' && typeof WebContentsView === 'function') {
@@ -102,12 +115,18 @@ function createConnectWindow(service, partition, title) {
     });
     header.webContents.loadFile(path.join(__dirname, 'connect.html'),
       { query: { service, lang } });
-    bw.once('ready-to-show', () => { if (!bw.isDestroyed()) bw.show(); });
+    // Show the window right away. This used to wait for 'ready-to-show',
+    // but a BaseWindow (unlike BrowserWindow) may never emit it, leaving
+    // the sign-in window hidden forever while Settings sat on "waiting
+    // for sign-in" with no window to sign in to.
+    raiseWindow(bw);
+    bw.once('ready-to-show', () => raiseWindow(bw));
     const obj = {
       service, finished: false, suppressClosed: false,
       webContents: page.webContents,
       loadURL: u => page.webContents.loadURL(u),
-      focus: () => { if (!bw.isDestroyed()) { bw.show(); bw.focus(); } },
+      focus: () => raiseWindow(bw),
+      isVisible: () => !bw.isDestroyed() && bw.isVisible(),
       close: () => { if (!bw.isDestroyed()) bw.close(); },
       isDestroyed: () => bw.isDestroyed(),
       on: (ev, cb) => bw.on(ev, cb),
@@ -125,15 +144,41 @@ function createConnectWindow(service, partition, title) {
     autoHideMenuBar: true, backgroundColor: bg,
     webPreferences: { partition, contextIsolation: true, nodeIntegration: false } });
   keepPopupsInView(bw.webContents);
+  raiseWindow(bw);
   return { service, finished: false, suppressClosed: false, webContents: bw.webContents,
-    loadURL: u => bw.loadURL(u), focus: () => bw.focus(), close: () => bw.close(),
+    loadURL: u => bw.loadURL(u), focus: () => raiseWindow(bw),
+    isVisible: () => !bw.isDestroyed() && bw.isVisible(), close: () => bw.close(),
     isDestroyed: () => bw.isDestroyed(), on: (ev, cb) => bw.on(ev, cb), setHeader: () => {} };
 }
 ipcMain.handle('connect-cancel', (_e, service) => {
   const w = service === 'google' ? googleConnectWin : museConnectWin;
-  if (w && !w.isDestroyed()) w.close();
+  if (w && !w.isDestroyed()) { w.close(); return true; }
+  // No window to close (already gone): still settle and tell Settings, so
+  // it cannot stay stuck on "waiting for sign-in" with only a Cancel button.
+  if (service === 'google') {
+    googleConnectWin = null;
+    if (googleConnectSettle) { googleConnectSettle(false); googleConnectSettle = null; }
+    send('google-connect-status', { state: 'cancelled', reason: '', detail: '' });
+  } else {
+    museConnectWin = null; museConnectPromise = null;
+    if (museConnectSettle) { museConnectSettle(false); museConnectSettle = null; }
+    send('muse-connect-status', { state: 'cancelled', reason: '', detail: '' });
+  }
   return true;
 });
+// If the sign-in window is not actually visible a few seconds after
+// connecting starts, raise it again; if it still is not visible, say so
+// in Settings (with a reopen button) instead of waiting forever.
+function watchConnectWindowVisible(myWin, isFinished, setState) {
+  setTimeout(() => {
+    if (isFinished() || myWin.isDestroyed() || myWin.isVisible()) return;
+    myWin.focus();
+    setTimeout(() => {
+      if (isFinished() || myWin.isDestroyed() || myWin.isVisible()) return;
+      setState('window-hidden');
+    }, 1000);
+  }, 3000);
+}
 ipcMain.handle('connect-retry', (_e, service) => {
   if (service === 'google') {
     if (googleConnectWin && !googleConnectWin.isDestroyed()) {
@@ -580,9 +625,16 @@ function startGoogleConnect() {
     googleConnectWin.suppressClosed = true; googleConnectWin.close(); googleConnectWin = null;
   }
   googleConnectPromise = new Promise(res => { googleConnectSettle = res; });
-  googleConnectWin = createConnectWindow('google', 'persist:google', t('connectTitleGoogle'));
+  try {
+    googleConnectWin = createConnectWindow('google', 'persist:google', t('connectTitleGoogle'));
+    googleConnectWin.loadURL('https://drive.google.com/drive/my-drive');
+  } catch {
+    googleConnectWin = null;
+    if (googleConnectSettle) { googleConnectSettle(false); googleConnectSettle = null; }
+    send('google-connect-status', { state: 'failed', reason: 'window', detail: '' });
+    return googleConnectPromise;
+  }
   const myWin = googleConnectWin;
-  myWin.loadURL('https://drive.google.com/drive/my-drive');
   const deadline = Date.now() + 10 * 60 * 1000;
   let finished = false, busy = false, driveOpenSince = 0, lastState = '', lastDetail = '';
   let lastVerify = '';
@@ -608,6 +660,7 @@ function startGoogleConnect() {
     // Window stays open: header shows the reason and a retry button.
   };
   setState('waiting-login');
+  watchConnectWindowVisible(myWin, () => finished, setState);
   const timer = setInterval(async () => {
     if (finished || busy) return;
     if (myWin.isDestroyed()) { clearInterval(timer); return; }
@@ -839,9 +892,16 @@ function startMuseConnect() {
     museConnectWin.suppressClosed = true; museConnectWin.close(); museConnectWin = null;
   }
   museConnectPromise = new Promise(res => { museConnectSettle = res; });
-  museConnectWin = createConnectWindow('muse', 'persist:muse', t('connectTitleMuse'));
+  try {
+    museConnectWin = createConnectWindow('muse', 'persist:muse', t('connectTitleMuse'));
+    museConnectWin.loadURL('https://muse.ai/');
+  } catch {
+    museConnectWin = null; museConnectPromise = null;
+    if (museConnectSettle) { museConnectSettle(false); museConnectSettle = null; }
+    send('muse-connect-status', { state: 'failed', reason: 'window', detail: '' });
+    return Promise.resolve(false);
+  }
   const myWin = museConnectWin;
-  myWin.loadURL('https://muse.ai/');
   const deadline = Date.now() + 10 * 60 * 1000;
   let signedInAt = 0, installSent = false, installAttempts = 0, lastInstallFailAt = 0;
   let installFailed = false, finished = false, busy = false;
@@ -863,6 +923,7 @@ function startMuseConnect() {
     setTimeout(() => { if (!myWin.isDestroyed()) myWin.close(); }, 900);
   };
   setState('waiting-login');
+  watchConnectWindowVisible(myWin, () => finished, setState);
   const timer = setInterval(async () => {
     if (finished || busy) return;
     if (myWin.isDestroyed()) { clearInterval(timer); return; }

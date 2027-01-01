@@ -59,10 +59,11 @@ function statusText(state,reason){
   if(state==='connected')return t('connected');
   if(state==='cancelled')return t('connectCancelled');
   if(state==='failed'){
-    if(service==='google')return t(reason==='verify'?'googleFailVerify':'googleConnectFailed');
-    return t('museConnectFailed')+' '+t(reason==='install-request'?'museFailInstall':
+    if(service==='google')return t(reason==='window'?'connectFailWindow':reason==='verify'?'googleFailVerify':'googleConnectFailed');
+    return t('museConnectFailed')+' '+t(reason==='window'?'connectFailWindow':reason==='install-request'?'museFailInstall':
       reason==='verify'?'museFailVerify':reason==='timeout'?'museFailTimeout':'museFailWindowClosed');
   }
+  if(state==='window-hidden')return t('connectWindowHidden');
   if(state==='waiting-login')return t(service==='google'?'googleWaitingLogin':'museWaitingLogin');
   if(state==='installing')return t('museNoSpaceTitle');
   if(state==='opening')return t(service==='google'?'googleOpening':'museOpening');
@@ -77,7 +78,7 @@ function render(state,reason,detail){
   $('step1t').textContent=t('connectStepLogin');
   $('step2t').textContent=t('connectStepVerify');
   $('step3t').textContent=t('connectStepDone');
-  const step=state==='waiting-login'?1:state==='connected'?3:2;
+  const step=(state==='waiting-login'||state==='window-hidden')?1:state==='connected'?3:2;
   [1,2,3].forEach(n=>{
     const el=$('step'+n);
     el.className='step'+(state==='connected'||n<step?' done':n===step&&state!=='failed'&&state!=='cancelled'?' on':'');
