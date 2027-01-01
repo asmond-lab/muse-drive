@@ -35,6 +35,7 @@
 #view{flex:1;overflow:auto;position:relative;padding:10px;outline:none}
 #items.grid{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start}
 .entry{border-radius:8px;cursor:default;user-select:none}
+.entry .loc{display:block;color:var(--muted);font-size:11px;word-break:break-all}
 #items.grid .entry{width:var(--gs,104px);padding:10px 4px;text-align:center}
 .entry .ic{line-height:0}.entry .ic svg{width:calc(var(--gs,104px)/2);height:calc(var(--gs,104px)/2);filter:drop-shadow(0 1px 2px rgba(0,0,0,.18))}.entry .nm{word-break:break-all;font-size:12.5px;margin-top:4px}
 .entry.sel{background:var(--sel)}.entry.cut{opacity:.5}.entry.focus{box-shadow:inset 0 0 0 2px var(--accent)}
@@ -42,12 +43,15 @@
 #items.list .entry,#items.details .entry{display:flex;gap:10px;align-items:center;padding:5px 10px}
 #items.list .ic svg,#items.details .ic svg{width:22px;height:22px;vertical-align:middle}
 #items.list .ic img.thumb,#items.details .ic img.thumb{width:22px;height:22px;border-radius:4px;vertical-align:middle}
-#items.details .c2{width:170px;color:var(--muted)}#items.details .c3{width:110px;color:var(--muted)}#items.details .c4{width:90px;text-align:right;color:var(--muted)}
+#items.details .c2{width:var(--cw-date,170px);flex:none;color:var(--muted);overflow:hidden;white-space:nowrap}#items.details .c3{width:var(--cw-type,110px);flex:none;color:var(--muted);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#items.details .c4{width:var(--cw-size,90px);flex:none;text-align:right;color:var(--muted)}
 #items.details .nm{flex:1;word-break:break-all;margin-top:0}
 #head{display:none;padding:2px 10px;color:var(--muted);font-size:12.5px;border-bottom:1px solid var(--border);margin-bottom:4px}
 #head button{background:none;border:0;color:inherit;font:inherit;text-align:left;padding:3px 2px;border-radius:4px;cursor:pointer;white-space:nowrap}
 #head button:hover{background:var(--hover);color:var(--text)}
 #head button.on{color:var(--text);font-weight:600}
+#head button{position:relative;overflow:hidden;text-overflow:ellipsis}
+#head .grip{position:absolute;top:0;right:-2px;width:7px;height:100%;cursor:col-resize;touch-action:none}
+#head .grip:hover{background:var(--accent);opacity:.45}
 #empty{text-align:center;color:var(--muted);margin-top:18vh;font-size:15px}
 #details.hidden{display:none}#details{width:250px;background:var(--panel);border-left:1px solid var(--border);padding:14px;overflow:auto}
 #details .big{text-align:center;line-height:0}#details .big svg{width:88px;height:88px;filter:drop-shadow(0 2px 4px rgba(0,0,0,.2))}#details h3{word-break:break-all}
@@ -122,12 +126,24 @@ function toggleFoldersFirst(){foldersFirst=!foldersFirst;localStorage.setItem('f
 function setSort(k){if(sortKey===k)sortAsc=!sortAsc;else{sortKey=k;sortAsc=true}localStorage.setItem('sortKey',sortKey);localStorage.setItem('sortAsc',sortAsc?'1':'0');renderAll()}
 // Explorer-style view switching (Ctrl+Shift+1/2/3): grid, list, details.
 function setViewMode(k){if(!['grid','list','details'].includes(k))return;viewMode=k;localStorage.setItem('view',k);renderAll()}
+// Explorer-style resizable details columns: drag the right edge of the
+// Date/Type/Size headers, double-click an edge to reset that column.
+// Widths persist per install and apply via CSS variables.
+const COL_DEFAULTS={date:170,type:110,size:90};
+let colWidths={...COL_DEFAULTS};
+try{const saved=JSON.parse(localStorage.getItem('colWidths')||'{}');
+  for(const k in COL_DEFAULTS)if(+saved[k]>=56&&+saved[k]<=420)colWidths[k]=+saved[k]}catch{}
+function applyColWidths(){for(const k in COL_DEFAULTS)
+  document.documentElement.style.setProperty('--cw-'+k,colWidths[k]+'px')}
+function setColWidth(k,px){colWidths[k]=Math.min(420,Math.max(56,Math.round(px)));
+  applyColWidths();localStorage.setItem('colWidths',JSON.stringify(colWidths))}
+applyColWidths();
 let gridSize=Math.min(168,Math.max(72,+localStorage.getItem('gridSize')||104));
 function setGridSize(px){gridSize=Math.min(168,Math.max(72,Math.round(px/8)*8));
   localStorage.setItem('gridSize',gridSize);
   document.documentElement.style.setProperty('--gs',gridSize+'px')}
 let history=[],histIdx=-1;
-let museData=null,googleAbout=null,localPaths=null,localDrives=[];
+let museData=null,museAll=[],googleAbout=null,localPaths=null,localDrives=[];
 let museConnected=false,googleConnected=false,googleEmail='';
 let museConnState='',museConnReason='',museConnDetail='',museUsage=null;
 let loadError=null; // {src,msg}: last folder load failure, shown in place of an empty folder
@@ -230,7 +246,19 @@ function togglePin(src,stk){
   else{pins.push({src,stack:clean});toast(t('pinnedToQuick'))}
   localStorage.setItem('pins',JSON.stringify(pins));renderSide();
 }
-const entryStack=e=>[...stack,{id:source==='muse'?e.rawId:source==='local'?e.path:e.id,name:e.name}];
+// Full breadcrumb for a Muse folder from the loaded folder tree, so
+// opening or pinning a folder found by search lands on its real path
+// instead of pretending it lives inside the folder being searched from.
+function museStackFor(rawId){
+  const byId=new Map((museData?museData.folders:[]).map(f=>[String(f.id),f]));
+  const chain=[];let curF=byId.get(String(rawId)),guard=0;
+  while(curF&&guard++<100){chain.unshift({id:curF.id,name:curF.name});curF=curF.parentId==null?null:byId.get(String(curF.parentId))}
+  return chain.length?[{id:null,name:t('museDrive')},...chain]:null;
+}
+const entryStack=e=>{
+  if(source==='muse'&&e.isDir){const st=museStackFor(e.rawId);if(st)return st}
+  return [...stack,{id:source==='muse'?e.rawId:source==='local'?e.path:e.id,name:e.name}];
+};
 
 // ---------- Loading per source ----------
 async function loadEntries(quiet){
@@ -247,11 +275,22 @@ async function loadEntries(quiet){
     const fid=inTrash()?null:cur().id;
     const folders=museData.folders.filter(f=>inTrash()?f.trashed:(!f.trashed&&f.parentId===fid));
     const files=museData.files.filter(f=>inTrash()?f.trashed:(!f.trashed&&f.folderId===fid));
-    entries=[
-      ...folders.map(f=>({id:'f'+f.id,rawId:f.id,name:f.name,isDir:true,size:0,mtime:Date.parse(f.updatedAt)||0,ext:''})),
-      ...files.map(f=>({id:'x'+f.id,rawId:f.id,name:f.name,isDir:false,size:f.size,mtime:Date.parse(f.updatedAt)||0,
-        ext:(f.name.split('.').pop()||'').toLowerCase(),mime:f.mime,url:f.url,starred:f.starred}))
+    const toEntry=(f,isDir)=>({id:(isDir?'f':'x')+f.id,rawId:f.id,name:f.name,isDir,size:isDir?0:f.size,
+      mtime:Date.parse(f.updatedAt)||0,ext:isDir?'':(()=>{const d=f.name.lastIndexOf('.');return d>0&&d<f.name.length-1?f.name.slice(d+1).toLowerCase():''})(),
+      mime:f.mime,url:f.url,starred:f.starred,parentRawId:isDir?f.parentId:f.folderId});
+    entries=[...folders.map(f=>toEntry(f,true)),...files.map(f=>toEntry(f,false))];
+    // getDrive already returns the whole drive, so search can cover every
+    // folder (like Explorer search) instead of only the open one. Each
+    // entry carries its folder path for display in the results.
+    const folderById=new Map(museData.folders.map(f=>[String(f.id),f]));
+    const locOf=pid=>{const parts=[];let f=pid==null?null:folderById.get(String(pid)),g=0;
+      while(f&&g++<100){parts.unshift(f.name);f=f.parentId==null?null:folderById.get(String(f.parentId))}
+      return [t('museDrive'),...parts].join(' / ')};
+    museAll=[
+      ...museData.folders.filter(f=>!f.trashed).map(f=>({...toEntry(f,true),loc:locOf(f.parentId)})),
+      ...museData.files.filter(f=>!f.trashed).map(f=>({...toEntry(f,false),loc:locOf(f.folderId)}))
     ];
+    for(const e of entries)e.loc=locOf(e.parentRawId);
   }
 }
 async function go(src,newStack,push=true,quiet=false){
@@ -263,7 +302,7 @@ async function go(src,newStack,push=true,quiet=false){
     // A saved flag is not proof the session still works: if the load fails,
     // stop showing "connected" so the sidebar/settings point at
     // reconnecting instead of an empty, broken drive.
-    if(src==='muse'){museConnected=false;museData=null}
+    if(src==='muse'){museConnected=false;museData=null;museAll=[]}
     if(src==='google'){googleConnected=false;googleAbout=null}
   }
   if(push){history=history.slice(0,histIdx+1);history.push({src,stack:JSON.parse(JSON.stringify(stack))});histIdx=history.length-1}
@@ -294,6 +333,7 @@ function cycleDrive(dir){
 async function openEntry(e){
   if(e.isDir){
     if(source==='local')return go('local',[...stack,{id:e.path,name:e.name}]);
+    if(source==='muse'){const st=museStackFor(e.rawId);if(st)return go('muse',st)}
     return go(source,[...stack,{id:source==='muse'?e.rawId:e.id,name:e.name}]);
   }
   if(source==='local'){
@@ -370,8 +410,21 @@ async function preview(e){
 $('previewModal').addEventListener('click',e=>{if(e.target.id==='previewModal')closePreview()});
 
 // ---------- Rendering ----------
+// Explorer-style wildcard search: a query with * or ? matches the whole
+// name as a pattern (*.pdf, report-?.docx, *2026*), case-insensitively;
+// a plain query stays a substring search. Other regex characters in the
+// query are literal, so "a+b.txt" never surprises.
+function matchesQuery(name){
+  if(!query)return true;
+  const n=name.toLowerCase();
+  if(!/[*?]/.test(query))return n.includes(query);
+  const re=new RegExp('^'+query.replace(/[.+^${}()|[\]\\]/g,'\\$&')
+    .replace(/\*/g,'.*').replace(/\?/g,'.')+'$');
+  return re.test(n);
+}
 function applySortFilter(){
-  shown=entries.filter(e=>!query||e.name.toLowerCase().includes(query));
+  const base=(source==='muse'&&query&&!inTrash()&&museAll.length)?museAll:entries;
+  shown=base.filter(e=>matchesQuery(e.name));
   const dir=sortAsc?1:-1;
   // Explorer-style natural name order: numbers compare by value, so
   // "file2" comes before "file10" instead of after it, and case does
@@ -479,8 +532,11 @@ function renderAddr(){
   for(const [id,key,shortcut] of [['backBtn','back','Alt+\u2190'],['fwdBtn','forward','Alt+\u2192'],['upBtn','up','Alt+\u2191'],['refreshBtn','refresh','F5']]){
     const label=t(key)+' ('+shortcut+')';$(id).title=label;$(id).setAttribute('aria-label',label);
   }
-  $('search').placeholder=t('searchPh');
-  $('search').setAttribute('aria-label',t('searchPh'));
+  // Muse search covers the whole drive; local/Google search stays in
+  // the open folder, and the placeholder says which one applies.
+  const searchLabel=t(source==='muse'&&!inTrash()?'searchAllPh':'searchPh');
+  $('search').placeholder=searchLabel;
+  $('search').setAttribute('aria-label',searchLabel);
   $('view').setAttribute('aria-label',cur()?cur().name:t(source==='muse'?'museDrive':source==='google'?'googleDrive':'thisPC'));
   updateSearchClear();
   $('addr').title=source==='local'&&cur()?cur().id:'';
@@ -585,9 +641,25 @@ function renderItems(){
   applySortFilter();
   const box=$('items');box.className=viewMode;
   $('head').style.display=viewMode==='details'?'flex':'none';
-  const col=(k,label,style)=>'<button data-sort="'+k+'" class="'+(sortKey===k?'on':'')+'" style="'+style+'" aria-sort="'+(sortKey===k?(sortAsc?'ascending':'descending'):'none')+'">'+esc(label)+(sortKey===k?(sortAsc?' ↑':' ↓'):'')+'</button>';
-  $('head').innerHTML=col('name',t('colName'),'flex:1;padding-left:30px')+col('date',t('colDate'),'width:170px')+col('type',t('colType'),'width:110px')+col('size',t('colSize'),'width:90px;text-align:right');
+  const col=(k,label,style)=>'<button data-sort="'+k+'" class="'+(sortKey===k?'on':'')+'" style="'+style+'" aria-sort="'+(sortKey===k?(sortAsc?'ascending':'descending'):'none')+'">'+esc(label)+(sortKey===k?(sortAsc?' ↑':' ↓'):'')+(COL_DEFAULTS[k]?'<span class="grip" data-grip="'+k+'" aria-hidden="true"></span>':'')+'</button>';
+  $('head').innerHTML=col('name',t('colName'),'flex:1;padding-left:30px')+col('date',t('colDate'),'width:var(--cw-date,170px);flex:none')+col('type',t('colType'),'width:var(--cw-type,110px);flex:none')+col('size',t('colSize'),'width:var(--cw-size,90px);flex:none;text-align:right');
   $('head').querySelectorAll('button').forEach(b=>b.onclick=ev=>{ev.stopPropagation();setSort(b.dataset.sort);$('view').focus()});
+  // Dragging a header edge resizes instead of sorting; the click that
+  // follows a drag is swallowed so the sort order does not flip.
+  $('head').querySelectorAll('.grip').forEach(g=>{
+    g.addEventListener('dblclick',ev=>{ev.preventDefault();ev.stopPropagation();setColWidth(g.dataset.grip,COL_DEFAULTS[g.dataset.grip])});
+    g.addEventListener('pointerdown',ev=>{
+      ev.preventDefault();ev.stopPropagation();
+      const k=g.dataset.grip,startX=ev.clientX,startW=colWidths[k];let moved=false;
+      const move=e2=>{if(Math.abs(e2.clientX-startX)>2)moved=true;setColWidth(k,startW+e2.clientX-startX)};
+      const up=()=>{document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',up);
+        if(moved){const swallow=e3=>{e3.preventDefault();e3.stopPropagation()};
+          document.addEventListener('click',swallow,{capture:true,once:true});
+          setTimeout(()=>document.removeEventListener('click',swallow,{capture:true}),50)}};
+      document.addEventListener('pointermove',move);
+      document.addEventListener('pointerup',up);
+    });
+  });
   if(!shown.length){
     $('view').removeAttribute('aria-activedescendant');
     if(loadError&&loadError.src===source&&!query){
@@ -611,12 +683,13 @@ function renderItems(){
   // (index-based DOM id, since entry ids may contain any characters).
   box.innerHTML=shown.map((e,i)=>{
     const cls='entry'+(selected.has(e.id)?' sel':'')+(e.id===focusId?' focus':'')+(clip&&clip.mode==='cut'&&clip.source===source&&clip.items.some(x=>x.id===e.id)?' cut':'');
+    const locHtml=(query&&e.loc)?'<span class="loc">'+esc(e.loc)+'</span>':'';
     const aria=' id="entry-'+i+'" role="option" aria-selected="'+selected.has(e.id)+'" aria-posinset="'+(i+1)+'" aria-setsize="'+shown.length+'" aria-label="'+esc(e.name+', '+(e.isDir?t('folderType'):t('fileType',{ext:(e.ext||'').toUpperCase()})+(e.size?', '+fmtSize(e.size):'')))+'"';
     if(viewMode==='details')
-      return '<div class="'+cls+'" data-id="'+esc(e.id)+'" draggable="true"'+aria+'><span class="ic">'+icon(e)+'</span><span class="nm">'+esc(e.name)+(e.starred?starSvg:'')+'</span><span class="c2">'+fmtDate(e.mtime)+'</span><span class="c3">'+esc(e.isDir?t('folderType'):t('fileType',{ext:(e.ext||'').toUpperCase()}))+'</span><span class="c4">'+(e.isDir?'':fmtSize(e.size))+'</span></div>';
+      return '<div class="'+cls+'" data-id="'+esc(e.id)+'" draggable="true"'+aria+'><span class="ic">'+icon(e)+'</span><span class="nm">'+esc(e.name)+(e.starred?starSvg:'')+locHtml+'</span><span class="c2">'+fmtDate(e.mtime)+'</span><span class="c3">'+esc(e.isDir?t('folderType'):t('fileType',{ext:(e.ext||'').toUpperCase()}))+'</span><span class="c4">'+(e.isDir?'':fmtSize(e.size))+'</span></div>';
     if(viewMode==='list')
-      return '<div class="'+cls+'" data-id="'+esc(e.id)+'" draggable="true"'+aria+'><span class="ic">'+icon(e)+'</span><span class="nm">'+esc(e.name)+(e.starred?starSvg:'')+'</span></div>';
-    return '<div class="'+cls+'" data-id="'+esc(e.id)+'" draggable="true"'+aria+'><div class="ic">'+icon(e)+'</div><div class="nm">'+esc(e.name)+(e.starred?starSvg:'')+'</div></div>';
+      return '<div class="'+cls+'" data-id="'+esc(e.id)+'" draggable="true"'+aria+'><span class="ic">'+icon(e)+'</span><span class="nm">'+esc(e.name)+(e.starred?starSvg:'')+locHtml+'</span></div>';
+    return '<div class="'+cls+'" data-id="'+esc(e.id)+'" draggable="true"'+aria+'><div class="ic">'+icon(e)+'</div><div class="nm">'+esc(e.name)+(e.starred?starSvg:'')+locHtml+'</div></div>';
   }).join('');
   const fi=shown.findIndex(e=>e.id===focusId);
   if(fi>=0)$('view').setAttribute('aria-activedescendant','entry-'+fi);
@@ -655,6 +728,7 @@ function renderDetails(){
   d.innerHTML='<div class="big">'+icon(e)+'</div><h3>'+esc(e.name)+'</h3><table>'+
     '<tr><td>'+esc(t('colType'))+'</td><td>'+esc(e.isDir?t('folderType'):t('fileType',{ext:(e.ext||'').toUpperCase()}))+'</td></tr>'+
     (e.isDir?'':'<tr><td>'+esc(t('colSize'))+'</td><td>'+fmtSize(e.size)+'</td></tr>')+
+    (source==='muse'&&e.loc?'<tr><td>'+esc(t('location'))+'</td><td>'+esc(e.loc)+'</td></tr>':'')+
     '<tr><td>'+esc(t('colDate'))+'</td><td>'+fmtDate(e.mtime)+'</td></tr></table>';
 }
 function renderStatus(){
@@ -675,6 +749,23 @@ function invertSelection(){
   anchor=focusId&&selected.has(focusId)?focusId:(shown.find(e=>selected.has(e.id))||{}).id||null;
   if(!focusId||!selected.has(focusId))focusId=anchor;
   renderItems();renderCmd();renderDetails();renderStatus();
+}
+// Select every shown item of the same kind as one entry: all folders, or
+// all files sharing its extension (case-insensitive; extension-less files
+// group together). Handy before a bulk move/copy/delete of one file type,
+// and it respects the current search filter since it works on `shown`.
+function sameTypeLabel(e){
+  if(e.isDir)return t('selectAllFolders');
+  const x=(e.ext||'').toLowerCase();
+  return x?t('selectSameExt',{ext:'.'+x}):t('selectNoExtFiles');
+}
+function selectSameType(e){
+  if(!e)return;
+  const x=(e.ext||'').toLowerCase();
+  const hits=shown.filter(y=>e.isDir?y.isDir:(!y.isDir&&(y.ext||'').toLowerCase()===x));
+  if(!hits.length)return;
+  selected=new Set(hits.map(y=>y.id));anchor=e.id;focusId=e.id;
+  renderItems();renderCmd();renderDetails();renderStatus();scrollFocus();
 }
 function bindItem(el){
   const id=el.dataset.id;
@@ -730,7 +821,18 @@ document.addEventListener('click',()=>closeMenu(false));
 // still works without leaving the app. Several items copy one per line.
 function pathTextOf(e){
   if(source==='local')return '"'+e.path+'"';
+  // A Muse whole-drive search result lives in its own folder, not the
+  // open one, so copy its real location path instead of the breadcrumb.
+  if(source==='muse'&&query&&e.loc)return e.loc+' / '+e.name;
   return stack.map(c=>c.name).concat(e.name).join(' / ');
+}
+// Explorer search behaviour: jump from a whole-drive search result to the
+// folder that actually contains it, with the item selected on arrival.
+async function openContainingFolder(e){
+  const st=e.parentRawId==null?[{id:null,name:t('museDrive')}]:museStackFor(e.parentRawId);
+  if(!st)return;
+  if(await go('muse',st)&&entries.some(x=>x.id===e.id)){selectOnly(e.id);scrollFocus()}
+  $('view').focus();
 }
 const doCopyPath=()=>guard(async()=>{
   const list=selEntries();if(!list.length)return;
@@ -747,7 +849,9 @@ function itemMenu(e){
   if(!e.isDir)items.push({label:t('preview'),fn:()=>preview(e)});
   if(source!=='local'&&!e.isDir)items.push({label:t('download'),fn:doDownload});
   if(source==='local')items.push({label:t('showInFolder'),fn:()=>api.showInFolder(e.path)});
+  if(source==='muse'&&query&&!inTrash())items.push({label:t('openContainingFolder'),fn:()=>openContainingFolder(e)});
   items.push({label:t('copyPath'),fn:doCopyPath});
+  items.push({label:sameTypeLabel(e),fn:()=>selectSameType(e)});
   if(e.isDir&&!inTrash()&&selected.size===1)
     items.push({label:isPinned(source,entryStack(e))?t('unpinFromQuick'):t('pinToQuick'),
       fn:()=>togglePin(source,entryStack(e))});
@@ -1308,6 +1412,7 @@ document.addEventListener('keydown',ev=>{
   else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&k.toLowerCase()==='c'){ev.preventDefault();doCopyPath()}
   else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&k.toLowerCase()==='n'){ev.preventDefault();if(!inTrash())doNewFolder()}
   else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&k.toLowerCase()==='i'){ev.preventDefault();invertSelection()}
+  else if((ev.ctrlKey||ev.metaKey)&&ev.shiftKey&&k.toLowerCase()==='t'){ev.preventDefault();selectSameType(entryById(focusId)||selEntries()[0])}
   else if((ev.ctrlKey||ev.metaKey)&&!ev.shiftKey&&k.toLowerCase()==='d'){ev.preventDefault();doDuplicate()}
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='c')doCopy();
   else if((ev.ctrlKey||ev.metaKey)&&k.toLowerCase()==='x')doCut();
@@ -1462,7 +1567,7 @@ async function openSettings(){
   on('museCancelBtn',()=>guard(async()=>{await api.cancelConnect('muse')}));
   on('spaceGuideBtn',()=>api.openExternal('https://github.com/asmond-lab/muse-drive#install-the-muse-drive-space'));
   on('museDiscBtn',()=>guard(async()=>{
-    await api.museDisconnect();museConnected=false;museData=null;museConnState='';museConnReason='';museConnDetail='';openSettings();renderAll()}));
+    await api.museDisconnect();museConnected=false;museData=null;museAll=[];museConnState='';museConnReason='';museConnDetail='';openSettings();renderAll()}));
   on('gConnectBtn',()=>guard(async()=>{await api.googleConnect()}));
   on('gCancelBtn',()=>guard(async()=>{await api.cancelConnect('google')}));
   on('gDiscBtn',()=>guard(async()=>{
