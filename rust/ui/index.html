@@ -508,6 +508,22 @@ function renderAddr(){
     // copies), or drop files from Explorer to copy/upload there.
     const c=stack[+el.dataset.i];
     if(!c||c.id==='__trash__')return;
+    // Right-click a breadcrumb folder (Explorer address-bar style): open
+    // that ancestor, copy its path, or pin it to Quick access without
+    // first navigating there. Cloud paths stay in-app, like Copy as path.
+    el.addEventListener('contextmenu',ev=>{
+      ev.preventDefault();ev.stopPropagation();
+      const i=+el.dataset.i,sub=stack.slice(0,i+1);
+      showMenu(ev.clientX,ev.clientY,[
+        {label:t('open'),fn:()=>go(source,sub),disabled:i===stack.length-1},
+        {label:t('copyPath'),fn:()=>guard(async()=>{
+          await api.copyText(source==='local'?'"'+c.id+'"':sub.map(x=>x.name).join(' / '));
+          toast(t('pathCopied',{n:1}));
+        })},
+        {label:isPinned(source,sub)?t('unpinFromQuick'):t('pinToQuick'),
+          fn:()=>togglePin(source,sub)},
+      ]);
+    });
     el.addEventListener('dragover',ev=>{
       const types=[...(ev.dataTransfer.types||[])];
       if(!types.includes('Files')&&!types.includes('text/musedrive'))return;
@@ -772,11 +788,17 @@ function bindItem(el){
   const id=el.dataset.id;
   el.addEventListener('click',ev=>{
     ev.stopPropagation();focusId=id;$('view').focus();
-    if(ev.ctrlKey||ev.metaKey){selected.has(id)?selected.delete(id):selected.add(id);anchor=id}
-    else if(ev.shiftKey&&anchor){
+    if(ev.shiftKey&&anchor){
+      // Shift+click selects the range from the anchor; with Ctrl/Cmd held
+      // too (Explorer-style) the range is added to the existing selection
+      // instead of replacing it, so several separate ranges can be picked
+      // for one bulk move/copy/delete. The anchor stays put either way.
       const a=shown.findIndex(e=>e.id===anchor),b=shown.findIndex(e=>e.id===id);
-      selected=new Set(shown.slice(Math.min(a,b),Math.max(a,b)+1).map(e=>e.id));
-    }else{selected=new Set([id]);anchor=id}
+      const range=shown.slice(Math.min(a,b),Math.max(a,b)+1).map(e=>e.id);
+      selected=(ev.ctrlKey||ev.metaKey)?new Set([...selected,...range]):new Set(range);
+    }
+    else if(ev.ctrlKey||ev.metaKey){selected.has(id)?selected.delete(id):selected.add(id);anchor=id}
+    else{selected=new Set([id]);anchor=id}
     renderItems();renderCmd();renderDetails();renderStatus();
   });
   el.addEventListener('dblclick',()=>openEntry(entryById(id)));
@@ -880,7 +902,21 @@ $('view').addEventListener('contextmenu',ev=>{
       fn:()=>togglePin(source,stack)}]:[]),
     {label:t('refresh'),fn:refresh}]);
 });
-$('view').addEventListener('click',ev=>{if(!ev.target.closest('.entry'))selectOnly(null)});
+// Plain empty-area click clears (also handled on pointerup); Ctrl/Cmd+click
+// keeps the selection, and clicks on the details header (sort/resize) or an
+// entry never clear it.
+$('view').addEventListener('click',ev=>{
+  if(ev.ctrlKey||ev.metaKey||ev.target.closest('.entry,#head'))return;
+  selectOnly(null);
+});
+// Double-clicking empty space goes up one folder, so deep folders can be
+// left without reaching for the Up button or breadcrumb. Entries, the
+// details header, and buttons in the empty-folder message keep their own
+// double-click behavior, and the drive root has nowhere to go.
+$('view').addEventListener('dblclick',ev=>{
+  if(ev.target.closest('.entry,#head,button,input'))return;
+  if(stack.length>1&&!query)$('upBtn').click();
+});
 $('view').addEventListener('dragover',ev=>ev.preventDefault());
 $('view').addEventListener('drop',async ev=>{ev.preventDefault();await dropInto(ev,null)});
 async function dropInto(ev,destEntry){
@@ -1071,9 +1107,12 @@ function rubberTick(){
   rubberRaf=requestAnimationFrame(rubberTick);
 }
 $('view').addEventListener('pointerdown',ev=>{
-  if(ev.button!==0||ev.pointerType==='touch'||ev.target.closest('.entry'))return;
+  // The details column header sorts/resizes; it is not empty space, so a
+  // press there must never start a rubber-band selection.
+  if(ev.button!==0||ev.pointerType==='touch'||ev.target.closest('.entry,#head'))return;
   const v=$('view'),r=v.getBoundingClientRect();
   rubber={x0:ev.clientX-r.left+v.scrollLeft,y0:ev.clientY-r.top+v.scrollTop,cx:ev.clientX,cy:ev.clientY,
+    sx:ev.clientX,sy:ev.clientY,
     add:ev.ctrlKey||ev.metaKey,base:new Set(selected)};
   if(!rubberRaf)rubberRaf=requestAnimationFrame(rubberTick);
 });
@@ -1082,8 +1121,16 @@ document.addEventListener('pointermove',ev=>{
   rubber.cx=ev.clientX;rubber.cy=ev.clientY;
   updateRubber();
 });
-function endRubber(){rubber=null;$('rubber').style.display='none';
-  if(rubberRaf){cancelAnimationFrame(rubberRaf);rubberRaf=0}}
+function endRubber(ev){
+  // Explorer-style: a plain click on empty space (no drag) clears the
+  // selection; Ctrl/Cmd+click keeps it, and a real drag keeps whatever
+  // the rubber band selected.
+  const plainClick=rubber&&ev&&ev.type==='pointerup'&&!rubber.add&&
+    Math.hypot(ev.clientX-rubber.sx,ev.clientY-rubber.sy)<5;
+  rubber=null;$('rubber').style.display='none';
+  if(rubberRaf){cancelAnimationFrame(rubberRaf);rubberRaf=0}
+  if(plainClick){if(selected.size)selectOnly(null);$('view').focus()}
+}
 document.addEventListener('pointerup',endRubber);
 document.addEventListener('pointercancel',endRubber);
 
@@ -1476,8 +1523,40 @@ document.addEventListener('keydown',ev=>{
   else if(k==='Escape'&&selected.size)selectOnly(null);
   else if(k.length===1&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey)typeAhead(k);
 });
-$('backBtn').onclick=()=>{if(histIdx>0){histIdx--;const h=history[histIdx];go(h.src,JSON.parse(JSON.stringify(h.stack)),false)}};
-$('fwdBtn').onclick=()=>{if(histIdx<history.length-1){histIdx++;const h=history[histIdx];go(h.src,JSON.parse(JSON.stringify(h.stack)),false)}};
+function goHistory(i){
+  if(i<0||i>=history.length||i===histIdx)return;
+  histIdx=i;const h=history[i];
+  go(h.src,JSON.parse(JSON.stringify(h.stack)),false);
+}
+
+// Explorer-style history menu: right-click (or long-press) Back/Forward to
+// jump several folders at once instead of stepping one by one. Entries show
+// the folder name and which drive it belongs to, nearest first.
+function historyMenu(btn,dir){
+  const idx=[];
+  for(let i=histIdx+dir;i>=0&&i<history.length&&idx.length<12;i+=dir)idx.push(i);
+  if(!idx.length)return;
+  const r=btn.getBoundingClientRect();
+  showMenu(r.left,r.bottom+4,idx.map(i=>{
+    const h=history[i],last=h.stack[h.stack.length-1]||{name:''};
+    const srcName=h.src==='muse'?t('museDrive'):h.src==='google'?t('googleDrive'):t('thisPC');
+    return {label:last.name+' · '+srcName,fn:()=>goHistory(i)};
+  }));
+}
+for(const [id,dir] of [['backBtn',-1],['fwdBtn',1]]){
+  const btn=$(id);let pressTimer=0,longPressed=false;
+  // A long-press opens the menu; the click that follows must not also step.
+  btn.onclick=()=>{if(longPressed){longPressed=false;return}goHistory(histIdx+dir)};
+  btn.addEventListener('contextmenu',ev=>{ev.preventDefault();historyMenu(btn,dir)});
+  btn.addEventListener('pointerdown',ev=>{
+    if(ev.button!==0)return;
+    longPressed=false;
+    pressTimer=setTimeout(()=>{longPressed=true;historyMenu(btn,dir)},450);
+  });
+  const cancelPress=()=>{clearTimeout(pressTimer);pressTimer=0};
+  btn.addEventListener('pointerup',cancelPress);
+  btn.addEventListener('pointerleave',cancelPress);
+}
 $('upBtn').onclick=()=>{if(stack.length>1)go(source,stack.slice(0,-1))};
 $('refreshBtn').onclick=refresh;
 // Search box, Explorer-style: a × button appears while a query is typed,
